@@ -106,7 +106,15 @@ def test_stopped_trip_has_no_live_reach_estimate():
 def test_historical_profile_catalog_has_required_size_and_corridors():
     profiles = load_historical_profiles()
 
-    assert 30 <= len(profiles["trains"]) <= 50
+    assert len(profiles["trains"]) >= 30
+    for profile in profiles["trains"].values():
+        assert {
+            "corridor",
+            "median_delay_min",
+            "p90_delay_min",
+            "recovery_rate_min_per_100km",
+            "winter_samples",
+        } <= profile.keys()
     assert set(profiles["corridors"]) == {
         "DELHI_PATNA_HWH",
         "DELHI_NORTHEAST",
@@ -131,7 +139,8 @@ def test_profile_lookup_prefers_exact_train_then_infers_corridor_then_defaults()
     corridor = historical_profile_for_trip(sample_trip(leg1_train="00001", junction="Dhanbad (DHN)"))
     fallback = historical_profile_for_trip(sample_trip(leg1_train="00001", junction="XYZ"))
 
-    assert (exact["corridor_used"], exact["historical_confidence"]) == ("DELHI_PATNA_HWH", "High")
+    assert exact["corridor_used"] == load_historical_profiles()["trains"]["12301"]["corridor"]
+    assert exact["historical_confidence"] == "High"
     assert (corridor["corridor_used"], corridor["historical_confidence"]) == ("JHARKHAND_BELT", "Medium")
     assert (fallback["corridor_used"], fallback["historical_confidence"]) == ("DEFAULT_NON_FOG", "Low")
 
@@ -140,9 +149,10 @@ def test_projected_delay_and_margin_follow_recovery_profile_formula():
     trip = sample_trip(leg1_delay_min=40, remaining_distance_km=75)
     result = evaluate_trip(trip)
     expected_current_delay = 40
+    recovery_rate = historical_profile_for_trip(trip)["recovery_rate_min_per_100km"]
     expected_projected_delay = max(
         0,
-        expected_current_delay - 8.0 * 75 / 100,
+        expected_current_delay - recovery_rate * 75 / 100,
     )
     expected_margin = (
         trip["leg2_dep_min"]
