@@ -84,6 +84,11 @@ export interface CreateTripInput {
   leg1_arr: string;
   leg2_dep: string;
   traveler_profile: TravelerProfile;
+  schedule_metadata?: {
+    leg1_arr_day_offset: number;
+    leg2_dep_day_offset: number;
+    layover_min: number;
+  };
   corridor?: string;
   remaining_distance_km?: number;
 }

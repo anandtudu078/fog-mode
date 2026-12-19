@@ -5,6 +5,13 @@ import { useState } from "react";
 import type { FormEvent } from "react";
 import SuggestInput from "@/components/SuggestInput";
 import { STATION_SUGGESTIONS, TRAIN_SUGGESTIONS } from "@/data/routes";
+import {
+  applyScheduleAutofill,
+  inferArrivesDayOffset,
+  normalizeStation,
+  resolveTrainSchedule,
+} from "@/lib/trainSchedules";
+import type { TrainSchedule } from "@/lib/trainSchedules";
 
 export interface JourneyLeg {
   from: string;
@@ -12,6 +19,10 @@ export interface JourneyLeg {
   train: string;
   departure: string;
   arrival: string;
+  arrivesDayOffset: 0 | 1;
+  dirtyDeparts: boolean;
+  dirtyArrives: boolean;
+  lastAutofillKey: string;
 }
 
 export interface JourneyPlan {
@@ -32,6 +43,10 @@ const emptyLeg = (): JourneyLeg => ({
   train: "",
   departure: "",
   arrival: "",
+  arrivesDayOffset: 0,
+  dirtyDeparts: false,
+  dirtyArrives: false,
+  lastAutofillKey: "",
 });
 
 const travelerOptions = [
@@ -78,15 +93,51 @@ export default function JourneyComposer({ isStarting, error, onStart }: JourneyC
   const [nsgTier, setNsgTier] = useState<JourneyPlan["nsgTier"]>("NSG-1");
   const canAddLeg = Boolean(legs.at(-1)?.to.trim());
 
-  function updateLeg(index: number, field: keyof JourneyLeg, value: string) {
+  function applySchedules(nextLegs: JourneyLeg[]): JourneyLeg[] {
+    return nextLegs.map((leg) => {
+      const resolution = resolveTrainSchedule(leg);
+      return applyScheduleAutofill(leg, resolution.schedule);
+    });
+  }
+
+  function updateLeg(index: number, field: "from" | "to" | "train" | "departure" | "arrival", value: string) {
     setLegs((current) => {
       const updated = current.map((leg, legIndex) =>
-        legIndex === index ? { ...leg, [field]: value } : leg,
+        legIndex === index
+          ? {
+              ...leg,
+              [field]: value,
+              ...(field === "departure"
+                ? { dirtyDeparts: true, arrivesDayOffset: inferArrivesDayOffset(value, leg.arrival) }
+                : {}),
+              ...(field === "arrival"
+                ? { dirtyArrives: true, arrivesDayOffset: inferArrivesDayOffset(leg.departure, value) }
+                : {}),
+            }
+          : leg,
       );
       for (let legIndex = 1; legIndex < updated.length; legIndex += 1) {
         updated[legIndex] = { ...updated[legIndex], from: updated[legIndex - 1].to };
       }
-      return updated;
+      return applySchedules(updated);
+    });
+  }
+
+  function chooseSchedule(index: number, schedule: TrainSchedule) {
+    setLegs((current) => {
+      if (index > 0 && normalizeStation(current[index].from) !== normalizeStation(schedule.from)) return current;
+      const updated = current.map((leg, legIndex) => legIndex === index
+        ? {
+            ...leg,
+            train: schedule.trainNumber,
+            from: index === 0 ? schedule.from : leg.from,
+            to: schedule.to,
+          }
+        : leg);
+      for (let legIndex = 1; legIndex < updated.length; legIndex += 1) {
+        updated[legIndex] = { ...updated[legIndex], from: updated[legIndex - 1].to };
+      }
+      return applySchedules(updated);
     });
   }
 
@@ -130,7 +181,12 @@ export default function JourneyComposer({ isStarting, error, onStart }: JourneyC
         </div>
 
         <div className="space-y-4">
-          {legs.map((leg, index) => (
+          {legs.map((leg, index) => {
+            const resolution = resolveTrainSchedule(leg);
+            const candidateSchedules = resolution.candidates.filter((schedule) =>
+              index === 0 || normalizeStation(leg.from) === normalizeStation(schedule.from),
+            );
+            return (
             <fieldset key={index} className="leg-enter min-w-0 rounded-[1.15rem] border border-[#e8ebf0] bg-white p-4 sm:p-5">
               <legend className="px-2 text-xs font-semibold tracking-wide text-[#445066]">Leg {index + 1}</legend>
               <div className="grid min-w-0 gap-4 sm:grid-cols-2">
@@ -160,12 +216,30 @@ export default function JourneyComposer({ isStarting, error, onStart }: JourneyC
                   placeholder="Train name or number"
                   suggestionHint="Sample train suggestions · type any train"
                 />
+                {resolution.candidates.length > 1 && candidateSchedules.length > 0 ? (
+                  <div className="sm:col-span-2" aria-label={`Choose a direction for leg ${index + 1}`}>
+                    <p className="text-[11px] font-medium text-[#687386]">Choose the matching direction</p>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {candidateSchedules.map((schedule) => (
+                        <button
+                          key={`${schedule.trainNumber}-${schedule.from}-${schedule.to}`}
+                          type="button"
+                          onClick={() => chooseSchedule(index, schedule)}
+                          className="min-h-11 rounded-full border border-[#e2e7ee] bg-[#f8f9fb] px-3 text-left text-[11px] font-medium text-[#465268] transition hover:border-[#bac4d2] hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#52617a]"
+                        >
+                          {schedule.trainNumber} · {schedule.from} → {schedule.to} · {schedule.departs}–{schedule.arrives}{schedule.arrivesDayOffset ? " +1d" : ""}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
                 <div className="grid grid-cols-2 gap-3">
                   <label className="min-w-0">
                     <span className="field-label">Departs</span>
                     <input
                       required
                       type="time"
+                      aria-label={`Leg ${index + 1} departure time`}
                       value={leg.departure}
                       onChange={(event) => updateLeg(index, "departure", event.target.value)}
                       className="field-input tabular-nums"
@@ -176,12 +250,18 @@ export default function JourneyComposer({ isStarting, error, onStart }: JourneyC
                     <input
                       required
                       type="time"
+                      aria-label={`Leg ${index + 1} arrival time`}
                       value={leg.arrival}
                       onChange={(event) => updateLeg(index, "arrival", event.target.value)}
                       className="field-input tabular-nums"
                     />
                   </label>
                 </div>
+                {resolution.schedule ? (
+                  <p className="sm:col-span-2 text-[10px] text-[#8992a0]">
+                    Auto-filled (editable) · sample timetable{leg.arrivesDayOffset ? " · arrives next day" : ""}
+                  </p>
+                ) : null}
               </div>
               {index > 0 ? (
                 <button
@@ -194,7 +274,8 @@ export default function JourneyComposer({ isStarting, error, onStart }: JourneyC
                 </button>
               ) : null}
             </fieldset>
-          ))}
+            );
+          })}
         </div>
 
         {canAddLeg ? (

@@ -20,6 +20,7 @@ import {
 import type { SimulateDelayResponse, TravelerProfile } from "@/lib/api";
 import { getAlertMessage, isTripActive } from "@/lib/journey";
 import type { MonitoredTransfer } from "@/lib/journey";
+import { getTransferScheduleMetadata } from "@/lib/trainSchedules";
 
 function readableError(error: unknown): string {
   return error instanceof Error ? error.message : "Something went wrong. Please try again.";
@@ -81,6 +82,7 @@ export default function FogModeExperience() {
           leg1_arr: arrivingLeg.arrival,
           leg2_dep: connectingLeg.departure,
           traveler_profile: plan.travelerProfile,
+          schedule_metadata: getTransferScheduleMetadata(plan.legs, index),
         });
         createdTransfers.push({
           trip: created.trip,
