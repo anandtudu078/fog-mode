@@ -13,10 +13,25 @@
       "Resource": "arn:aws:dynamodb:ap-south-1:<ACCOUNT_ID>:table/fog_trips"
     },
     {
-      "Sid": "FogAlertsSNSPublish",
+      "Sid": "FogAlertsTopicAccess",
       "Effect": "Allow",
-      "Action": ["sns:Publish"],
+      "Action": [
+        "sns:Publish",
+        "sns:Subscribe",
+        "sns:ListSubscriptionsByTopic"
+      ],
       "Resource": "arn:aws:sns:ap-south-1:<ACCOUNT_ID>:fog-alerts"
+    },
+    {
+      "Sid": "FogAlertsDirectSmsPublish",
+      "Effect": "Allow",
+      "Action": "sns:Publish",
+      "Resource": "*",
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestedRegion": "ap-south-1"
+        }
+      }
     }
   ]
 }

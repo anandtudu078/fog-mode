@@ -74,6 +74,61 @@ def fetch_railradar_delay(train_number: Any) -> tuple[int | None, str]:
     return None, "fallback_stored"
 
 
+def _find_numeric_value(node: Any, keys: set[str]) -> int | None:
+    if isinstance(node, dict):
+        for key, value in node.items():
+            normalized = re.sub(r"[^a-z0-9]", "", str(key).lower())
+            if normalized in keys:
+                parsed = _number(value)
+                if parsed is not None and parsed >= 0:
+                    return parsed
+        for value in node.values():
+            result = _find_numeric_value(value, keys)
+            if result is not None:
+                return result
+    elif isinstance(node, list):
+        for value in node:
+            result = _find_numeric_value(value, keys)
+            if result is not None:
+                return result
+    return None
+
+
+def fetch_railradar_progress(train_number: Any) -> dict[str, int | None]:
+    """Read optional progress values when the live provider exposes them."""
+    empty = {"remaining_distance_km": None}
+    if not RAIL_API_KEY:
+        return empty
+
+    try:
+        train = urllib.parse.quote(str(train_number), safe="")
+        payload = _fetch_json(f"{RAIL_API_BASE_URL}/{train}/live")
+    except (
+        urllib.error.URLError,
+        TimeoutError,
+        OSError,
+        json.JSONDecodeError,
+        UnicodeError,
+        http.client.HTTPException,
+        ValueError,
+    ):
+        return empty
+
+    if not isinstance(payload, dict):
+        return empty
+    return {
+        "remaining_distance_km": _find_numeric_value(
+            payload,
+            {
+                "remainingdistancekm",
+                "distancetodestinationkm",
+                "distanceleftkm",
+                "distanceremainingkm",
+            },
+        ),
+    }
+
+
 def _station_code(value: Any) -> str:
     station = str(value).strip()
     match = re.search(r"\(([A-Za-z0-9]+)\)\s*$", station)

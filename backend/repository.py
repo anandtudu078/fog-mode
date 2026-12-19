@@ -26,6 +26,8 @@ def update_trip_status(
     leg1_delay_min: int | None = None,
     last_ping_age_min: int | None = None,
     fog_density: str | None = None,
+    traveler_profile: str | None = None,
+    remaining_distance_km: int | Decimal | None = None,
 ) -> None:
     values: dict[str, Any] = {":status": status, ":margin": Decimal(str(margin_min))}
     updates = ["#s = :status", "margin_min = :margin"]
@@ -34,6 +36,8 @@ def update_trip_status(
         ("leg1_delay_min", leg1_delay_min, ":delay"),
         ("last_ping_age_min", last_ping_age_min, ":ping"),
         ("fog_density", fog_density, ":fog"),
+        ("traveler_profile", traveler_profile, ":profile"),
+        ("remaining_distance_km", remaining_distance_km, ":distance"),
     )
     for attribute, value, token in optional_values:
         if value is not None:
@@ -51,9 +55,33 @@ def update_trip_status(
 def stop_trip(trip_id: str) -> None:
     _table.update_item(
         Key={"trip_id": trip_id},
-        UpdateExpression="SET #active = :active, #s = :status",
+        UpdateExpression="SET #active = :active, #s = :status, last_alert_state = :status",
         ExpressionAttributeNames={"#active": "active", "#s": "status"},
         ExpressionAttributeValues={":active": False, ":status": "STOPPED"},
+    )
+
+
+def update_alert_state(
+    trip_id: str,
+    last_alert_state: str,
+    alert_email_status: str,
+    alert_phone_status: str,
+    alert_email_subscription_status: str,
+) -> None:
+    _table.update_item(
+        Key={"trip_id": trip_id},
+        UpdateExpression=(
+            "SET last_alert_state = :state, "
+            "alert_email_status = :email_status, "
+            "alert_phone_status = :phone_status, "
+            "alert_email_subscription_status = :subscription_status"
+        ),
+        ExpressionAttributeValues={
+            ":state": last_alert_state,
+            ":email_status": alert_email_status,
+            ":phone_status": alert_phone_status,
+            ":subscription_status": alert_email_subscription_status,
+        },
     )
 
 

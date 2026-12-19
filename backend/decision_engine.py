@@ -1,6 +1,12 @@
 from decimal import Decimal
 from typing import Any, Mapping
 
+from decision import (
+    compare_historical_patterns,
+    platform_history_for_trip,
+    reach_probability_from_buffer,
+)
+
 
 NSG_WALK_MINUTES = {
     "NSG-1": 18,
@@ -118,6 +124,9 @@ def evaluate_trip(
     if leg2_dep < leg1_arr:
         leg2_dep += 1440
 
+    platform_history = platform_history_for_trip(trip)
+    historical_comparison = compare_historical_patterns(trip, platform_history)
+
     reported_delay = max(0, int(trip.get("leg1_delay_min", 0)))
     ping_age = int(trip.get("last_ping_age_min", 0))
     fog_density = str(trip.get("fog_density", "dense")).lower()
@@ -125,12 +134,12 @@ def evaluate_trip(
     profile = str(trip.get("traveler_profile", "solo")).lower()
 
     baseline_walk = compute_walk_time(nsg_tier, profile, fog_density)
+    predicted_cross_min = max(baseline_walk, platform_history["p85_crossing_min"])
+    walk_min = predicted_cross_min
     crowd_samples = int(crowd.get("sample_count", 0))
     learned_walk = crowd.get("avg_walk_time_min")
     if crowd_samples > 0 and learned_walk is not None:
-        walk_min = int(round((baseline_walk + _as_number(learned_walk)) / 2))
-    else:
-        walk_min = baseline_walk
+        walk_min = max(walk_min, int(round((baseline_walk + _as_number(learned_walk)) / 2)))
 
     hist_samples = int(history.get("sample_count", 0))
     hist_avg_delay = history.get("avg_delay_min")
@@ -144,12 +153,17 @@ def evaluate_trip(
         if delay_estimates
         else 0
     )
-    estimated_delay = max(reported_delay, learned_delay)
+    historical_expected_delay = int(
+        historical_comparison["historical_expected_delay_mins"]
+    )
+    estimated_delay = max(reported_delay, learned_delay, historical_expected_delay)
 
     stale_buffer = compute_stale_buffer(ping_age)
     effective_delay = estimated_delay + stale_buffer
     effective_arr = leg1_arr + effective_delay
     margin_min = leg2_dep - effective_arr - walk_min
+    scheduled_transfer_min = leg2_dep - leg1_arr
+    effective_buffer = effective_delay + walk_min
 
     if margin_min >= 25:
         status = "GREEN"
@@ -160,6 +174,23 @@ def evaluate_trip(
     else:
         status = "RED"
         action = "High missed-connection risk. Switch to backup train strategy using legal ticketing rules below."
+
+    stopped = trip.get("active") is False or trip.get("status") == "STOPPED"
+    reach_probability_pct = reach_probability_from_buffer(margin_min)
+    if stopped:
+        status = "STOPPED"
+        action = "Monitoring ended. No live reach estimate is available."
+        reach_probability_pct = 0
+
+    occasion_crowd_min = max(0, walk_min - predicted_cross_min)
+    chart_breakdown = {
+        "layover_mins": scheduled_transfer_min,
+        "predicted_arrival_delay": estimated_delay,
+        "predicted_cross_mins": predicted_cross_min,
+        "occasion_crowd_mins": occasion_crowd_min,
+        "stale_buffer_mins": stale_buffer,
+        "remaining_buffer": margin_min,
+    }
 
     patchy_note = (
         f"Data silent for {ping_age} min; applied conservative +{stale_buffer} min worst-case buffer."
@@ -176,10 +207,19 @@ def evaluate_trip(
 
     return {
         "status": status,
+        "reach_probability_pct": reach_probability_pct,
+        "chart_breakdown": chart_breakdown,
         "margin_min": margin_min,
         "walk_time_min": walk_min,
         "stale_buffer_min": stale_buffer,
         "effective_delay_min": effective_delay,
+        "effective_buffer": effective_buffer,
+        "effective_buffer_breakdown": {
+            "scheduled_transfer_min": scheduled_transfer_min,
+            "arrival_delay_min": estimated_delay,
+            "stale_uncertainty_min": stale_buffer,
+            "platform_crossing_min": walk_min,
+        },
         "patchy_data_note": patchy_note,
         "action": action,
         "ticket_rules": build_ticket_rules(effective_delay, status),
@@ -194,4 +234,16 @@ def evaluate_trip(
         "external_avg_delay_min": (
             _as_number(external_avg_delay) if external_avg_delay is not None else None
         ),
+        "historical_comparison": historical_comparison,
+        "platform_history": platform_history,
+        "historical_platform_cross_mins": {
+            "p50": platform_history["p50_crossing_min"],
+            "p85": platform_history["p85_crossing_min"],
+        },
+        "historical_expected_delay_mins": historical_expected_delay,
+        "remaining_distance_pace_delta": historical_comparison[
+            "remaining_distance_pace_delta"
+        ],
+        "on_time_probability": historical_comparison["on_time_probability"],
+        "comparison_summary": historical_comparison["comparison_summary"],
     }

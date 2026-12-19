@@ -12,10 +12,12 @@ The application is designed to run in `ap-south-1`:
 - **API Gateway HTTP API** exposes trip creation, status, delay simulation, monitoring stop, and feedback routes to the frontend.
 - **AWS Lambda `fog-mode-engine`**, using Python 3.12, handles those API requests and the scheduled monitor.
 - **Amazon DynamoDB `fog_trips`** stores journey-transfer records. Trip items use `expires_at` as the 24-hour TTL timestamp; `hist#...` and `crowd#...` feedback aggregates have no TTL.
-- **Amazon SNS `fog-alerts`** delivers zero-spam alerts only when a trip's status changes into `AMBER` or `RED`.
+- **Amazon SNS `fog-alerts`** delivers email alerts only when a trip transitions into `AMBER` or `RED`; duplicate states and `STOPPED` trips are suppressed. Optional SMS is disabled unless `ENABLE_SMS_ALERTS=true`.
 - **Amazon EventBridge** invokes the Lambda on `rate(5 minutes)` to age each stored feed and recompute transfer risk. The scheduled monitor uses stored data only; it does not call RailRadar.
 
-The Lambda execution role should follow least privilege: allow only the DynamoDB `GetItem`, `PutItem`, `UpdateItem`, and `Scan` actions on the `fog_trips` table, and `sns:Publish` on the `fog-alerts` topic. The example policy is in [`backend/iam_policy.template.json`](./backend/iam_policy.template.json). Restrict the role to these resources and actions; do not grant broad account or table access.
+The Lambda execution role should follow least privilege: allow only the DynamoDB `GetItem`, `PutItem`, `UpdateItem`, and `Scan` actions on the `fog_trips` table, and SNS topic publish/subscription actions on `fog-alerts`. Direct SMS publishing requires `sns:Publish` with a regional resource wildcard because it targets a phone number rather than a topic; the example policy restricts this permission to `ap-south-1`. The example policy is in [`backend/iam_policy.template.json`](./backend/iam_policy.template.json). Review the wildcard SMS permission for your deployment before enabling SMS.
+
+Configure `SNS_TOPIC_ARN` for email alerts. SMS remains disabled unless `ENABLE_SMS_ALERTS=true`; for Indian DLT registration, optionally configure `AWS_MM_SMS_ENTITY_ID`, `AWS_MM_SMS_TEMPLATE_ID`, and `AWS_SNS_SMS_SENDER_ID`. Email and phone values are normalized before storage, masked in API summaries, and are not written to application logs.
 
 ## Live train status
 
@@ -38,6 +40,16 @@ npm run dev
 ```
 
 The frontend uses the API Gateway routes `/trip`, `/status`, `/simulate-delay`, `/stop-trip`, and `/feedback`. Journey outcomes update historical delay and station crowd aggregates in the existing `fog_trips` table.
+
+## Package the Lambda
+
+From a clean checkout, run this from the repository root to create the deployment archive while omitting Python caches, tests, and raw CSV files:
+
+```bash
+cd backend
+rm -f ../fog-mode-engine.zip
+zip -r ../fog-mode-engine.zip . -x '__pycache__/*' '*/__pycache__/*' '.pytest_cache/*' '*/.pytest_cache/*' '*.pyc' 'test_*.py' '*/test_*.py' '*_test.py' '*.csv'
+```
 
 ## AI coding tools
 

@@ -1,12 +1,21 @@
 import json
+import os
 import time
 import uuid
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Any
+from urllib.parse import quote
 
-from alerts import maybe_send_sns_alert
+from alerts import (
+    dispatch_transition_alerts,
+    ensure_email_subscription,
+    mask_email,
+    mask_phone,
+    normalize_email,
+    normalize_phone_e164,
+)
 from decision_engine import evaluate_trip, parse_hhmm
-from rail_client import fetch_railradar_avg_delay, fetch_railradar_delay
+from rail_client import fetch_railradar_avg_delay, fetch_railradar_delay, fetch_railradar_progress
 from repository import (
     get_trip,
     load_historical_context,
@@ -14,6 +23,7 @@ from repository import (
     save_trip,
     scan_all_trips,
     stop_trip,
+    update_alert_state,
     update_trip_status,
 )
 
@@ -24,6 +34,7 @@ CORS_HEADERS = {
     "Access-Control-Allow-Methods": "GET,POST,OPTIONS",
     "Access-Control-Allow-Headers": "Content-Type",
 }
+_REQUEST_ID: str | None = None
 
 
 class DecimalEncoder(json.JSONEncoder):
@@ -34,6 +45,8 @@ class DecimalEncoder(json.JSONEncoder):
 
 
 def response(status_code: int, body: Any) -> dict[str, Any]:
+    if isinstance(body, dict) and _REQUEST_ID:
+        body = {**body, "request_id": _REQUEST_ID}
     return {
         "statusCode": status_code,
         "headers": CORS_HEADERS,
@@ -41,9 +54,103 @@ def response(status_code: int, body: Any) -> dict[str, Any]:
     }
 
 
+def _historical_fields(evaluation: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "historical_comparison": evaluation["historical_comparison"],
+        "platform_history": evaluation["platform_history"],
+        "reach_probability_pct": evaluation["reach_probability_pct"],
+        "chart_breakdown": evaluation["chart_breakdown"],
+    }
+
+
+def _optional_nonnegative_number(value: Any) -> Decimal | None:
+    if isinstance(value, bool) or value is None:
+        return None
+    try:
+        parsed = Decimal(str(value))
+    except (InvalidOperation, TypeError, ValueError, OverflowError):
+        return None
+    if not parsed.is_finite() or parsed < 0:
+        return None
+    return parsed
+
+
+def _contact_fields(
+    body: dict[str, Any],
+) -> tuple[str | None, str | None, str | None]:
+    email_value = body.get("alert_email")
+    phone_value = body.get("alert_phone")
+    email = normalize_email(email_value) if email_value is not None else None
+    phone = normalize_phone_e164(phone_value) if phone_value is not None else None
+
+    if email_value is not None and str(email_value).strip() and not email:
+        return None, None, "alert_email must be a valid email address."
+    if phone_value is not None and str(phone_value).strip() and not phone:
+        return None, None, "alert_phone must be a valid phone number."
+    return email, phone, None
+
+
+def _alert_summary(trip: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "email": mask_email(trip.get("alert_email")),
+        "email_status": trip.get("alert_email_status", "not_configured"),
+        "email_subscription_status": trip.get(
+            "alert_email_subscription_status", "not_configured"
+        ),
+        "phone": mask_phone(trip.get("alert_phone")),
+        "phone_status": trip.get("alert_phone_status", "not_configured"),
+    }
+
+
+def _public_trip(trip: dict[str, Any]) -> dict[str, Any]:
+    public = dict(trip)
+    public.pop("alert_email", None)
+    public.pop("alert_phone", None)
+    return public
+
+
+def _rescue_url(trip_id: str) -> str:
+    return f"/trip/{quote(trip_id, safe='')}"
+
+
+def _sms_enabled() -> bool:
+    return os.environ.get("ENABLE_SMS_ALERTS", "false").strip().lower() == "true"
+
+
+def _dispatch_and_store_alerts(
+    trip_id: str,
+    old_state: str,
+    new_state: str,
+    trip: dict[str, Any],
+    eval_result: dict[str, Any],
+) -> bool:
+    outcome = dispatch_transition_alerts(
+        trip_id, old_state, new_state, trip, eval_result
+    )
+    trip["last_alert_state"] = new_state
+    trip["alert_email_status"] = outcome["email_status"]
+    trip["alert_phone_status"] = outcome["phone_status"]
+    trip["alert_email_subscription_status"] = outcome[
+        "email_subscription_status"
+    ]
+    update_alert_state(
+        trip_id,
+        new_state,
+        trip["alert_email_status"],
+        trip["alert_phone_status"],
+        trip["alert_email_subscription_status"],
+    )
+    return bool(outcome["sns_alert_sent"])
+
+
 def handle_create_trip(body: dict[str, Any]) -> dict[str, Any]:
+    alert_email, alert_phone, contact_error = _contact_fields(body)
+    if contact_error:
+        return response(400, {"error": contact_error})
+
     now = int(time.time())
     trip_id = str(body.get("trip_id") or uuid.uuid4())
+    sms_enabled = _sms_enabled()
     trip = {
         "trip_id": trip_id,
         "junction": str(body.get("junction", "NDLS")),
@@ -59,23 +166,48 @@ def handle_create_trip(body: dict[str, Any]) -> dict[str, Any]:
         "active": True,
         "created_at": now,
         "expires_at": now + 86400,
+        "last_alert_state": "NEW",
+        "alert_email_status": "not_sent" if alert_email else "not_configured",
+        "alert_phone_status": "not_sent"
+        if alert_phone and sms_enabled
+        else "deferred_dlt_or_sandbox"
+        if alert_phone
+        else "not_configured",
+        "alert_email_subscription_status": (
+            ensure_email_subscription(alert_email)
+            if alert_email
+            else "not_configured"
+        ),
     }
+    if alert_email:
+        trip["alert_email"] = alert_email
+    if alert_phone:
+        trip["alert_phone"] = alert_phone
+    corridor = str(body.get("corridor", "")).strip()
+    remaining_distance = _optional_nonnegative_number(body.get("remaining_distance_km"))
+    if corridor:
+        trip["corridor"] = corridor
+    if remaining_distance is not None:
+        trip["remaining_distance_km"] = remaining_distance
     hist_ctx = load_historical_context(trip["leg1_train"], trip["junction"])
     eval_result = evaluate_trip(trip, hist_ctx)
     trip["status"] = eval_result["status"]
     trip["margin_min"] = eval_result["margin_min"]
 
     save_trip(trip)
-    alert_sent = maybe_send_sns_alert(
+    alert_sent = _dispatch_and_store_alerts(
         trip_id, "NEW", eval_result["status"], trip, eval_result
     )
     return response(
         201,
         {
             "trip_id": trip_id,
-            "trip": trip,
+            "trip": _public_trip(trip),
             "evaluation": eval_result,
             "sns_alert_sent": alert_sent,
+            "alert_summary": _alert_summary(trip),
+            "rescue_url": _rescue_url(trip_id),
+            **_historical_fields(eval_result),
         },
     )
 
@@ -85,10 +217,31 @@ def handle_stop_trip(body: dict[str, Any]) -> dict[str, Any]:
     if not trip_id:
         return response(400, {"error": "Missing trip_id in request body."})
 
-    stop_trip(str(trip_id))
+    normalized_trip_id = str(trip_id)
+    trip = get_trip(normalized_trip_id)
+    if not trip:
+        return response(404, {"error": f"Trip {trip_id} not found."})
+
+    stop_trip(normalized_trip_id)
+    trip["active"] = False
+    trip["status"] = "STOPPED"
+    trip["last_alert_state"] = "STOPPED"
+    hist_ctx = load_historical_context(trip["leg1_train"], trip["junction"])
+    eval_result = evaluate_trip(trip, hist_ctx)
+    trip["margin_min"] = eval_result["margin_min"]
     return response(
         200,
-        {"trip_id": trip_id, "status": "STOPPED", "active": False},
+        {
+            "trip_id": trip_id,
+            "trip": _public_trip(trip),
+            "status": "STOPPED",
+            "active": False,
+            "evaluation": eval_result,
+            "sns_alert_sent": False,
+            "alert_summary": _alert_summary(trip),
+            "rescue_url": _rescue_url(normalized_trip_id),
+            **_historical_fields(eval_result),
+        },
     )
 
 
@@ -104,48 +257,62 @@ def handle_get_status(query_params: dict[str, Any] | None) -> dict[str, Any]:
 
     hist_ctx = load_historical_context(trip["leg1_train"], trip["junction"])
     data_source = "dynamodb_stored"
-    alert_sent = False
     external_avg_delay = None
     stopped = trip.get("active") is False or trip.get("status") == "STOPPED"
+    old_state = str(
+        trip.get("last_alert_state") or trip.get("status", "GREEN")
+    )
+    live_delay = None
+    remaining_distance = None
 
     if query_params.get("live") == "1" and not stopped:
         live_delay, data_source = fetch_railradar_delay(trip["leg1_train"])
         external_avg_delay = fetch_railradar_avg_delay(
             trip["leg1_train"], trip["junction"]
         )
+        progress = (
+            fetch_railradar_progress(trip["leg1_train"])
+            if data_source == "railradar_live"
+            else {"remaining_distance_km": None}
+        )
+        remaining_distance = progress.get("remaining_distance_km")
+        if remaining_distance is not None:
+            trip["remaining_distance_km"] = remaining_distance
         if live_delay is not None:
-            old_status = str(trip.get("status", "GREEN"))
             trip["leg1_delay_min"] = live_delay
             trip["last_ping_age_min"] = 0
-            eval_result = evaluate_trip(trip, hist_ctx, external_avg_delay)
-            new_status = eval_result["status"]
-            trip["status"] = new_status
-            trip["margin_min"] = eval_result["margin_min"]
-            update_trip_status(
-                str(trip_id),
-                new_status,
-                eval_result["margin_min"],
-                leg1_delay_min=live_delay,
-                last_ping_age_min=0,
-            )
-            alert_sent = maybe_send_sns_alert(
-                str(trip_id), old_status, new_status, trip, eval_result
-            )
-        else:
-            eval_result = evaluate_trip(trip, hist_ctx, external_avg_delay)
-    else:
-        eval_result = evaluate_trip(trip, hist_ctx)
-        if stopped:
-            eval_result["status"] = "STOPPED"
+    eval_result = evaluate_trip(trip, hist_ctx, external_avg_delay)
+    trip["status"] = eval_result["status"]
+    trip["margin_min"] = eval_result["margin_min"]
+    alert_sent = False
+    if not stopped:
+        update_trip_status(
+            str(trip_id),
+            eval_result["status"],
+            eval_result["margin_min"],
+            leg1_delay_min=live_delay,
+            last_ping_age_min=0 if live_delay is not None else None,
+            remaining_distance_km=remaining_distance,
+        )
+        alert_sent = _dispatch_and_store_alerts(
+            str(trip_id),
+            old_state,
+            eval_result["status"],
+            trip,
+            eval_result,
+        )
 
     return response(
         200,
         {
             "trip_id": trip_id,
-            "trip": trip,
+            "trip": _public_trip(trip),
             "evaluation": eval_result,
             "data_source": data_source,
             "sns_alert_sent": alert_sent,
+            "alert_summary": _alert_summary(trip),
+            "rescue_url": _rescue_url(str(trip_id)),
+            **_historical_fields(eval_result),
         },
     )
 
@@ -160,12 +327,21 @@ def handle_simulate_delay(body: dict[str, Any]) -> dict[str, Any]:
         return response(404, {"error": f"Trip {trip_id} not found."})
 
     old_status = str(trip.get("status", "GREEN"))
+    old_alert_state = str(trip.get("last_alert_state") or old_status)
     new_delay = int(body.get("leg1_delay_min", trip.get("leg1_delay_min", 0)))
-    new_ping_age = int(body.get("last_ping_age_min", trip.get("last_ping_age_min", 0)))
+    new_ping_age = int(
+        body.get("last_ping_age_min", trip.get("last_ping_age_min", 0))
+    )
     new_fog = str(body.get("fog_density", trip.get("fog_density", "dense"))).lower()
+    new_profile = str(
+        body.get("traveler_profile", trip.get("traveler_profile", "solo"))
+    ).lower()
+    if new_profile not in ("solo", "heavy_luggage", "family_elderly"):
+        return response(400, {"error": "traveler_profile must be solo, heavy_luggage, or family_elderly."})
     trip["leg1_delay_min"] = new_delay
     trip["last_ping_age_min"] = new_ping_age
     trip["fog_density"] = new_fog
+    trip["traveler_profile"] = new_profile
 
     hist_ctx = load_historical_context(trip["leg1_train"], trip["junction"])
     eval_result = evaluate_trip(trip, hist_ctx)
@@ -177,11 +353,13 @@ def handle_simulate_delay(body: dict[str, Any]) -> dict[str, Any]:
         leg1_delay_min=new_delay,
         last_ping_age_min=new_ping_age,
         fog_density=new_fog,
+        traveler_profile=new_profile,
     )
     trip["status"] = new_status
     trip["margin_min"] = eval_result["margin_min"]
-    alert_sent = maybe_send_sns_alert(
-        str(trip_id), old_status, new_status, trip, eval_result
+    trip["traveler_profile"] = new_profile
+    alert_sent = _dispatch_and_store_alerts(
+        str(trip_id), old_alert_state, new_status, trip, eval_result
     )
     return response(
         200,
@@ -191,6 +369,9 @@ def handle_simulate_delay(body: dict[str, Any]) -> dict[str, Any]:
             "new_status": new_status,
             "sns_alert_sent": alert_sent,
             "evaluation": eval_result,
+            "alert_summary": _alert_summary(trip),
+            "rescue_url": _rescue_url(str(trip_id)),
+            **_historical_fields(eval_result),
         },
     )
 
@@ -245,12 +426,13 @@ def handle_feedback(body: dict[str, Any]) -> dict[str, Any]:
     return response(200, {"trip_id": trip_id, "feedback_saved": True})
 
 
-def handle_scheduled_monitor() -> dict[str, int]:
+def handle_scheduled_monitor() -> dict[str, Any]:
     """Monitor active trip items without making external API calls."""
     alerts_sent = 0
     checked = 0
     skipped_stopped = 0
     skipped_history = 0
+    trip_evaluations: list[dict[str, Any]] = []
 
     for trip in scan_all_trips():
         trip_id = str(trip.get("trip_id", ""))
@@ -263,6 +445,7 @@ def handle_scheduled_monitor() -> dict[str, int]:
 
         checked += 1
         old_status = str(trip.get("status", "GREEN"))
+        old_alert_state = str(trip.get("last_alert_state") or old_status)
         new_ping_age = int(trip.get("last_ping_age_min", 0)) + 5
         trip["last_ping_age_min"] = new_ping_age
         hist_ctx = load_historical_context(trip["leg1_train"], trip["junction"])
@@ -274,7 +457,22 @@ def handle_scheduled_monitor() -> dict[str, int]:
             eval_result["margin_min"],
             last_ping_age_min=new_ping_age,
         )
-        if maybe_send_sns_alert(trip_id, old_status, new_status, trip, eval_result):
+        trip["status"] = new_status
+        trip["margin_min"] = eval_result["margin_min"]
+        alert_sent = _dispatch_and_store_alerts(
+            trip_id, old_alert_state, new_status, trip, eval_result
+        )
+        trip_evaluations.append(
+            {
+                "trip_id": trip_id,
+                "evaluation": eval_result,
+                "sns_alert_sent": alert_sent,
+                "alert_summary": _alert_summary(trip),
+                "rescue_url": _rescue_url(trip_id),
+                **_historical_fields(eval_result),
+            }
+        )
+        if alert_sent:
             alerts_sent += 1
 
     return {
@@ -282,13 +480,23 @@ def handle_scheduled_monitor() -> dict[str, int]:
         "sns_alerts_sent": alerts_sent,
         "skipped_stopped": skipped_stopped,
         "skipped_history": skipped_history,
+        "trips": trip_evaluations,
     }
 
 
 def lambda_handler(event: dict[str, Any], _context: Any) -> Any:
-    _ = _context
+    global _REQUEST_ID
+    request_context = event.get("requestContext") or {}
+    _REQUEST_ID = (
+        getattr(_context, "aws_request_id", None)
+        or request_context.get("requestId")
+        or event.get("id")
+    )
     if isinstance(event, dict) and event.get("source") == "aws.events":
-        return handle_scheduled_monitor()
+        result = handle_scheduled_monitor()
+        if _REQUEST_ID:
+            result["request_id"] = _REQUEST_ID
+        return result
 
     http_info = (event.get("requestContext") or {}).get("http") or {}
     method = http_info.get("method", "").upper()

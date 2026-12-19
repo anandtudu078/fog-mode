@@ -1,0 +1,142 @@
+{
+  "metadata": {
+    "title": "Curated winter-fog planning priors",
+    "source_note": "Hand-curated scenario priors for planning comparisons. These are not live NTES or IRCTC data, are not official measured railway statistics, and must not be presented as such.",
+    "sample_count_note": "sample_count is a curated prior weight, not a count of current or independently verified railway observations.",
+    "season": "winter_fog"
+  },
+  "arrival_buckets": [
+    {
+      "bucket_id": "north-123-medium-near",
+      "train_prefixes": ["123"],
+      "corridors": ["north-central"],
+      "delay_band_min": [31, 90],
+      "remaining_distance_km": [0, 100],
+      "pace_pattern": "some recovery is possible over a short remaining run",
+      "p50_arrival_delta_min": 47,
+      "p85_arrival_delta_min": 75,
+      "p90_arrival_delta_min": 88,
+      "sample_count": 68
+    },
+    {
+      "bucket_id": "north-123-medium-far",
+      "train_prefixes": ["123"],
+      "corridors": ["north-central"],
+      "delay_band_min": [31, 90],
+      "remaining_distance_km": [101, 350],
+      "pace_pattern": "delay may continue to accumulate over a longer remaining run",
+      "p50_arrival_delta_min": 58,
+      "p85_arrival_delta_min": 91,
+      "p90_arrival_delta_min": 108,
+      "sample_count": 74
+    },
+    {
+      "bucket_id": "north-123-low-near",
+      "train_prefixes": ["123"],
+      "corridors": ["north-central"],
+      "delay_band_min": [0, 30],
+      "remaining_distance_km": [0, 100],
+      "pace_pattern": "low current delay with a short remaining run",
+      "p50_arrival_delta_min": 18,
+      "p85_arrival_delta_min": 34,
+      "p90_arrival_delta_min": 43,
+      "sample_count": 92
+    },
+    {
+      "bucket_id": "north-123-low-far",
+      "train_prefixes": ["123"],
+      "corridors": ["north-central"],
+      "delay_band_min": [0, 30],
+      "remaining_distance_km": [101, 350],
+      "pace_pattern": "low current delay with a longer remaining run",
+      "p50_arrival_delta_min": 29,
+      "p85_arrival_delta_min": 52,
+      "p90_arrival_delta_min": 65,
+      "sample_count": 81
+    },
+    {
+      "bucket_id": "north-12-medium-near",
+      "train_prefixes": ["12"],
+      "corridors": ["north-central", "north-east"],
+      "delay_band_min": [31, 90],
+      "remaining_distance_km": [0, 100],
+      "pace_pattern": "moderate recovery is possible over a short remaining run",
+      "p50_arrival_delta_min": 51,
+      "p85_arrival_delta_min": 82,
+      "p90_arrival_delta_min": 96,
+      "sample_count": 116
+    },
+    {
+      "bucket_id": "north-12-medium-far",
+      "train_prefixes": ["12"],
+      "corridors": ["north-central", "north-east"],
+      "delay_band_min": [31, 90],
+      "remaining_distance_km": [101, 350],
+      "pace_pattern": "delay can persist over a longer remaining run",
+      "p50_arrival_delta_min": 63,
+      "p85_arrival_delta_min": 99,
+      "p90_arrival_delta_min": 118,
+      "sample_count": 124
+    },
+    {
+      "bucket_id": "north-12-high-far",
+      "train_prefixes": ["12"],
+      "corridors": ["north-central", "north-east"],
+      "delay_band_min": [91, 180],
+      "remaining_distance_km": [101, 350],
+      "pace_pattern": "high delay is likely to persist over the remaining run",
+      "p50_arrival_delta_min": 116,
+      "p85_arrival_delta_min": 158,
+      "p90_arrival_delta_min": 176,
+      "sample_count": 57
+    },
+    {
+      "bucket_id": "general-low-distance-unknown",
+      "train_prefixes": ["*"],
+      "corridors": ["*"],
+      "delay_band_min": [0, 30],
+      "remaining_distance_km": [0, 350],
+      "pace_pattern": "general low-delay winter-fog fallback",
+      "p50_arrival_delta_min": 24,
+      "p85_arrival_delta_min": 48,
+      "p90_arrival_delta_min": 60,
+      "sample_count": 180
+    },
+    {
+      "bucket_id": "general-medium-distance-unknown",
+      "train_prefixes": ["*"],
+      "corridors": ["*"],
+      "delay_band_min": [31, 90],
+      "remaining_distance_km": [0, 350],
+      "pace_pattern": "general medium-delay winter-fog fallback",
+      "p50_arrival_delta_min": 60,
+      "p85_arrival_delta_min": 102,
+      "p90_arrival_delta_min": 124,
+      "sample_count": 160
+    },
+    {
+      "bucket_id": "general-high-distance-unknown",
+      "train_prefixes": ["*"],
+      "corridors": ["*"],
+      "delay_band_min": [91, 300],
+      "remaining_distance_km": [0, 350],
+      "pace_pattern": "general high-delay winter-fog fallback",
+      "p50_arrival_delta_min": 128,
+      "p85_arrival_delta_min": 190,
+      "p90_arrival_delta_min": 220,
+      "sample_count": 120
+    }
+  ],
+  "platform_profiles": [
+    {"station_code": "*", "nsg_tier": "NSG-1", "luggage_or_family": false, "p50_crossing_min": 22, "p85_crossing_min": 34, "sample_count": 90},
+    {"station_code": "*", "nsg_tier": "NSG-1", "luggage_or_family": true, "p50_crossing_min": 32, "p85_crossing_min": 47, "sample_count": 84},
+    {"station_code": "*", "nsg_tier": "NSG-2", "luggage_or_family": false, "p50_crossing_min": 18, "p85_crossing_min": 29, "sample_count": 76},
+    {"station_code": "*", "nsg_tier": "NSG-2", "luggage_or_family": true, "p50_crossing_min": 27, "p85_crossing_min": 41, "sample_count": 72},
+    {"station_code": "*", "nsg_tier": "NSG-3", "luggage_or_family": false, "p50_crossing_min": 15, "p85_crossing_min": 24, "sample_count": 63},
+    {"station_code": "*", "nsg_tier": "NSG-3", "luggage_or_family": true, "p50_crossing_min": 23, "p85_crossing_min": 35, "sample_count": 60},
+    {"station_code": "*", "nsg_tier": "NSG-4+", "luggage_or_family": false, "p50_crossing_min": 11, "p85_crossing_min": 19, "sample_count": 48},
+    {"station_code": "*", "nsg_tier": "NSG-4+", "luggage_or_family": true, "p50_crossing_min": 18, "p85_crossing_min": 29, "sample_count": 46},
+    {"station_code": "NDLS", "nsg_tier": "NSG-1", "luggage_or_family": false, "p50_crossing_min": 25, "p85_crossing_min": 39, "sample_count": 28},
+    {"station_code": "NDLS", "nsg_tier": "NSG-1", "luggage_or_family": true, "p50_crossing_min": 37, "p85_crossing_min": 54, "sample_count": 26}
+  ]
+}
