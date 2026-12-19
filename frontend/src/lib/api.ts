@@ -8,6 +8,7 @@ export interface Trip {
   last_ping_age_min: number;
   fog_density: string;
   traveler_profile: string;
+  active?: boolean;
   status?: string;
   margin_min?: number;
 }
@@ -64,6 +65,12 @@ export interface SimulateDelayResponse {
   evaluation: TripEvaluation;
 }
 
+export interface StopTripResponse {
+  trip_id: string;
+  status: string;
+  active: boolean;
+}
+
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL?.replace(/\/+$/, "");
 
 function errorMessage(payload: unknown): string | undefined {
@@ -108,6 +115,13 @@ export function createTrip(input: CreateTripInput): Promise<CreateTripResponse> 
   return request<CreateTripResponse>("/trip", {
     method: "POST",
     body: JSON.stringify(input),
+  });
+}
+
+export function stopTrip(tripId: string): Promise<StopTripResponse> {
+  return request<StopTripResponse>("/stop-trip", {
+    method: "POST",
+    body: JSON.stringify({ trip_id: tripId }),
   });
 }
 

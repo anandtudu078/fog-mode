@@ -238,6 +238,7 @@ def handle_create_trip(body):
         "last_ping_age_min": int(body.get("last_ping_age_min", 0)),
         "fog_density": str(body.get("fog_density", "dense")).lower(),
         "traveler_profile": str(body.get("traveler_profile", "solo")).lower(),
+        "active": True,
         "created_at": now,
         "expires_at": now + 86400,
     }
@@ -254,6 +255,25 @@ def handle_create_trip(body):
         "trip": trip,
         "evaluation": eval_result,
         "sns_alert_sent": alert_sent,
+    })
+
+
+def handle_stop_trip(body):
+    trip_id = body.get("trip_id")
+    if not trip_id:
+        return response(400, {"error": "Missing trip_id in request body."})
+
+    table.update_item(
+        Key={"trip_id": trip_id},
+        UpdateExpression="SET active = :a, #s = :s",
+        ExpressionAttributeNames={"#s": "status"},
+        ExpressionAttributeValues={":a": False, ":s": "STOPPED"},
+    )
+
+    return response(200, {
+        "trip_id": trip_id,
+        "status": "STOPPED",
+        "active": False,
     })
 
 
@@ -366,8 +386,13 @@ def handle_scheduled_monitor():
     items = scan.get("Items", [])
     alerts_sent = 0
     checked = 0
+    skipped_stopped = 0
 
     for trip in items:
+        if trip.get("active") is False or trip.get("status") == "STOPPED":
+            skipped_stopped += 1
+            continue
+
         checked += 1
         trip_id = trip["trip_id"]
         old_status = str(trip.get("status", "GREEN"))
@@ -391,7 +416,11 @@ def handle_scheduled_monitor():
         if maybe_send_sns_alert(trip_id, old_status, new_status, trip, eval_result):
             alerts_sent += 1
 
-    return {"checked_trips": checked, "sns_alerts_sent": alerts_sent}
+    return {
+        "checked_trips": checked,
+        "sns_alerts_sent": alerts_sent,
+        "skipped_stopped": skipped_stopped,
+    }
 
 
 def lambda_handler(event, context):
@@ -410,6 +439,8 @@ def lambda_handler(event, context):
 
     if method == "POST" and path.endswith("/trip"):
         return handle_create_trip(body)
+    if method == "POST" and path.endswith("/stop-trip"):
+        return handle_stop_trip(body)
     if method == "GET" and path.endswith("/status"):
         return handle_get_status(event.get("queryStringParameters"))
     if method == "POST" and path.endswith("/simulate-delay"):

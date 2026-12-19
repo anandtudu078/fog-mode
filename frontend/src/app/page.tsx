@@ -21,6 +21,7 @@ import {
   createTrip,
   getTripStatus,
   simulateTripDelay,
+  stopTrip,
   Trip,
   TripEvaluation,
 } from "@/lib/api";
@@ -50,6 +51,7 @@ interface JourneyTransfer {
   dataSource?: string;
   liveError?: string;
   simulatorError?: string;
+  stopError?: string;
 }
 
 function statusStyle(status: string) {
@@ -59,7 +61,14 @@ function statusStyle(status: string) {
   if (status === "AMBER") {
     return "border-amber-200 bg-amber-50 text-amber-800";
   }
+  if (status === "STOPPED") {
+    return "border-[#dfe5e1] bg-[#f3f5f3] text-[#718078]";
+  }
   return "border-emerald-200 bg-emerald-50 text-emerald-700";
+}
+
+function isTripActive(trip: Trip) {
+  return trip.active !== false && trip.status !== "STOPPED";
 }
 
 function readableError(error: unknown) {
@@ -80,10 +89,12 @@ export default function Home() {
   const [transfers, setTransfers] = useState<JourneyTransfer[]>([]);
   const [isStarting, setIsStarting] = useState(false);
   const [liveTripId, setLiveTripId] = useState<string>();
+  const [stoppingTripId, setStoppingTripId] = useState<string>();
   const [simulatorTripId, setSimulatorTripId] = useState<string>();
   const [simulatedDelay, setSimulatedDelay] = useState(45);
   const [simulatedPingAge, setSimulatedPingAge] = useState(5);
   const [pageError, setPageError] = useState("");
+  const activeTransferCount = transfers.filter(({ trip }) => isTripActive(trip)).length;
 
   function updateConnections(nextConnections: string[]) {
     setConnections(nextConnections);
@@ -217,6 +228,39 @@ export default function Home() {
       );
     } finally {
       setSimulatorTripId(undefined);
+    }
+  }
+
+  async function stopMonitoring(tripId: string) {
+    setStoppingTripId(tripId);
+    setTransfers((current) =>
+      current.map((item) =>
+        item.trip.trip_id === tripId ? { ...item, stopError: undefined } : item,
+      ),
+    );
+    try {
+      const result = await stopTrip(tripId);
+      setTransfers((current) =>
+        current.map((item) =>
+          item.trip.trip_id === result.trip_id
+            ? {
+                ...item,
+                trip: { ...item.trip, active: result.active, status: result.status },
+                evaluation: { ...item.evaluation, status: result.status },
+              }
+            : item,
+        ),
+      );
+    } catch (error) {
+      setTransfers((current) =>
+        current.map((item) =>
+          item.trip.trip_id === tripId
+            ? { ...item, stopError: readableError(error) }
+            : item,
+        ),
+      );
+    } finally {
+      setStoppingTripId(undefined);
     }
   }
 
@@ -514,8 +558,10 @@ export default function Home() {
                 </p>
               </div>
               <span className="inline-flex w-fit items-center gap-2 rounded-full border border-[#dce9df] bg-white px-3.5 py-2 text-xs font-medium text-[#587362]">
-                <span className="size-2 animate-pulse rounded-full bg-[#6d9d7c]" />
-                Monitoring {transfers.length} transfer{transfers.length === 1 ? "" : "s"}
+                <span className={`size-2 rounded-full ${activeTransferCount > 0 ? "animate-pulse bg-[#6d9d7c]" : "bg-[#9aa69f]"}`} />
+                {activeTransferCount > 0
+                  ? `Monitoring ${activeTransferCount} of ${transfers.length} transfer${transfers.length === 1 ? "" : "s"}`
+                  : "Monitoring stopped"}
               </span>
             </div>
 
@@ -526,7 +572,7 @@ export default function Home() {
             ) : null}
 
             <div className="space-y-4">
-              {transfers.map(({ trip, evaluation, dataSource, liveError, simulatorError }, index) => (
+              {transfers.map(({ trip, evaluation, dataSource, liveError, simulatorError, stopError }, index) => (
                 <article
                   key={trip.trip_id}
                   className="overflow-hidden rounded-3xl border border-[#e4eae5] bg-white shadow-[0_12px_42px_rgba(47,73,58,0.045)]"
@@ -591,27 +637,49 @@ export default function Home() {
                             {dataSource === "railradar_live" ? "RailRadar live" : "Stored fallback"}
                           </span>
                         ) : null}
-                        <button
-                          type="button"
-                          onClick={() => checkLiveStatus(trip.trip_id)}
-                          disabled={liveTripId === trip.trip_id}
-                          className="inline-flex items-center justify-center gap-2 rounded-xl border border-[#dce6df] bg-white px-3.5 py-2.5 text-xs font-semibold text-[#496b57] transition hover:border-[#9db6a4] hover:bg-[#f8fbf8] disabled:cursor-wait disabled:opacity-60"
-                        >
-                          {liveTripId === trip.trip_id ? (
-                            <LoaderCircle className="animate-spin" size={14} />
-                          ) : (
-                            <Check size={14} />
-                          )}
-                          Check live status
-                        </button>
+                        {!isTripActive(trip) ? (
+                          <p className="text-xs font-medium text-[#718078]">
+                            Monitoring stopped — no more alerts will be sent
+                          </p>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => checkLiveStatus(trip.trip_id)}
+                              disabled={liveTripId === trip.trip_id}
+                              className="inline-flex items-center justify-center gap-2 rounded-xl border border-[#dce6df] bg-white px-3.5 py-2.5 text-xs font-semibold text-[#496b57] transition hover:border-[#9db6a4] hover:bg-[#f8fbf8] disabled:cursor-wait disabled:opacity-60"
+                            >
+                              {liveTripId === trip.trip_id ? (
+                                <LoaderCircle className="animate-spin" size={14} />
+                              ) : (
+                                <Check size={14} />
+                              )}
+                              Check live status
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => stopMonitoring(trip.trip_id)}
+                              disabled={stoppingTripId !== undefined}
+                              className="inline-flex items-center justify-center gap-2 rounded-xl border border-[#dce6df] bg-[#f8faf8] px-3.5 py-2.5 text-xs font-semibold text-[#66766d] transition hover:border-[#b8c6bc] hover:bg-[#f1f5f1] disabled:cursor-wait disabled:opacity-60"
+                            >
+                              {stoppingTripId === trip.trip_id ? (
+                                <LoaderCircle className="animate-spin" size={14} />
+                              ) : null}
+                              Stop Monitoring
+                            </button>
+                          </>
+                        )}
                       </div>
                     </div>
 
                     {liveError ? (
                       <p role="alert" className="mt-3 text-xs text-rose-700">{liveError}</p>
                     ) : null}
+                    {stopError ? (
+                      <p role="alert" className="mt-3 text-xs text-rose-700">{stopError}</p>
+                    ) : null}
 
-                    <details className="group mt-5 border-t border-[#edf0ed] pt-4">
+                    {isTripActive(trip) ? <details className="group mt-5 border-t border-[#edf0ed] pt-4">
                       <summary className="flex cursor-pointer list-none items-center justify-between text-sm font-medium text-[#74847b]">
                         <span className="inline-flex items-center gap-2">
                           <BellRing size={15} />
@@ -677,7 +745,7 @@ export default function Home() {
                           <p role="alert" className="text-xs text-rose-700 sm:col-span-4">{simulatorError}</p>
                         ) : null}
                       </div>
-                    </details>
+                    </details> : null}
                   </div>
                 </article>
               ))}
