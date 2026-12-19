@@ -1,4 +1,4 @@
-from decision import evaluate_trip
+from decision import evaluate_trip, historical_profile_for_trip, load_historical_profiles
 
 
 def sample_trip(**changes):
@@ -67,7 +67,7 @@ def test_platform_history_uses_station_tier_and_luggage_family_profile():
 def test_reach_probability_is_aligned_with_connection_verdicts():
     cases = (
         (670, "RED", 0, 34),
-        (700, "AMBER", 35, 74),
+        (690, "AMBER", 35, 74),
         (730, "GREEN", 75, 100),
     )
 
@@ -101,3 +101,69 @@ def test_stopped_trip_has_no_live_reach_estimate():
     assert result["status"] == "STOPPED"
     assert result["reach_probability_pct"] == 0
     assert "ended" in result["action"].lower()
+
+
+def test_historical_profile_catalog_has_required_size_and_corridors():
+    profiles = load_historical_profiles()
+
+    assert 30 <= len(profiles["trains"]) <= 50
+    assert set(profiles["corridors"]) == {
+        "DELHI_PATNA_HWH",
+        "DELHI_NORTHEAST",
+        "DELHI_MALDA_WB",
+        "HWH_DEHRADUN",
+        "PUNJAB_EAST",
+        "RAJASTHAN_DELHI_EAST",
+        "DELHI_UP_TRUNK",
+        "JHARKHAND_BELT",
+        "DEFAULT_NON_FOG",
+    }
+    assert set(profiles["junctions"]) >= {
+        "NDLS", "DLI", "ANVT", "CNB", "PRYJ", "DDU", "PNBE", "HWH", "SDAH", "LKO",
+        "GKP", "UMB", "DHN", "RNC", "HTE", "TATA", "BKSC", "JSME", "KQR", "GMO",
+    }
+    for number in ("12311", "12312", "12321", "12322", "12801", "12802", "12817", "12818", "12301", "12302", "12393", "12394"):
+        assert number in profiles["trains"]
+
+
+def test_profile_lookup_prefers_exact_train_then_infers_corridor_then_defaults():
+    exact = historical_profile_for_trip(sample_trip(leg1_train="12301", junction="DHN"))
+    corridor = historical_profile_for_trip(sample_trip(leg1_train="00001", junction="Dhanbad (DHN)"))
+    fallback = historical_profile_for_trip(sample_trip(leg1_train="00001", junction="XYZ"))
+
+    assert (exact["corridor_used"], exact["historical_confidence"]) == ("DELHI_PATNA_HWH", "High")
+    assert (corridor["corridor_used"], corridor["historical_confidence"]) == ("JHARKHAND_BELT", "Medium")
+    assert (fallback["corridor_used"], fallback["historical_confidence"]) == ("DEFAULT_NON_FOG", "Low")
+
+
+def test_projected_delay_and_margin_follow_recovery_profile_formula():
+    trip = sample_trip(leg1_delay_min=40, remaining_distance_km=75)
+    result = evaluate_trip(trip)
+    expected_current_delay = 40
+    expected_projected_delay = max(
+        0,
+        expected_current_delay - 8.0 * 75 / 100,
+    )
+    expected_margin = (
+        trip["leg2_dep_min"]
+        - (trip["leg1_arr_min"] + expected_projected_delay)
+        - result["required_transfer_min"]
+    )
+
+    assert result["current_delay_min"] == expected_current_delay
+    assert result["projected_final_delay"] == expected_projected_delay
+    assert result["recovery_credit_min"] == expected_current_delay - expected_projected_delay
+    assert result["margin_min"] == expected_margin
+    assert result["effective_margin"] == expected_margin
+
+
+def test_unknown_train_uses_junction_platform_baseline():
+    result = evaluate_trip(sample_trip(
+        leg1_train="00001",
+        junction="Howrah (HWH)",
+        nsg_tier="NSG-4+",
+        fog_density="clear",
+    ))
+
+    assert result["corridor_used"] == "DELHI_PATNA_HWH"
+    assert result["chart_breakdown"]["predicted_cross_mins"] >= 24

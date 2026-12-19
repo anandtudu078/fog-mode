@@ -60,6 +60,9 @@ def _historical_fields(evaluation: dict[str, Any]) -> dict[str, Any]:
         "platform_history": evaluation["platform_history"],
         "reach_probability_pct": evaluation["reach_probability_pct"],
         "chart_breakdown": evaluation["chart_breakdown"],
+        "corridor_used": evaluation["corridor_used"],
+        "projected_final_delay": evaluation["projected_final_delay"],
+        "historical_confidence": evaluation["historical_confidence"],
     }
 
 

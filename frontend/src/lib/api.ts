@@ -71,6 +71,10 @@ export interface ChartBreakdown {
 
 export interface TripEvaluation {
   status: "GREEN" | "AMBER" | "RED" | "STOPPED";
+  corridor_used: string;
+  projected_final_delay: number;
+  recovery_credit_min: number;
+  historical_confidence: "High" | "Medium" | "Low";
   reach_probability_pct: number;
   chart_breakdown: ChartBreakdown;
   margin_min: number;
@@ -146,6 +150,9 @@ export interface CreateTripResponse {
   platform_history: PlatformHistory;
   reach_probability_pct: number;
   chart_breakdown: ChartBreakdown;
+  corridor_used: string;
+  projected_final_delay: number;
+  historical_confidence: "High" | "Medium" | "Low";
   request_id?: string;
 }
 
@@ -161,6 +168,9 @@ export interface TripStatusResponse {
   platform_history: PlatformHistory;
   reach_probability_pct: number;
   chart_breakdown: ChartBreakdown;
+  corridor_used: string;
+  projected_final_delay: number;
+  historical_confidence: "High" | "Medium" | "Low";
   request_id?: string;
 }
 
@@ -183,6 +193,9 @@ export interface SimulateDelayResponse {
   platform_history: PlatformHistory;
   reach_probability_pct: number;
   chart_breakdown: ChartBreakdown;
+  corridor_used: string;
+  projected_final_delay: number;
+  historical_confidence: "High" | "Medium" | "Low";
   request_id?: string;
 }
 
@@ -190,6 +203,9 @@ export interface StopTripResponse {
   trip_id: string;
   status: "STOPPED";
   active: boolean;
+  corridor_used?: string;
+  projected_final_delay?: number;
+  historical_confidence?: "High" | "Medium" | "Low";
   alert_summary?: AlertSummary;
   rescue_url?: string;
   request_id?: string;

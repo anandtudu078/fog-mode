@@ -3,6 +3,7 @@ from typing import Any, Mapping
 
 from decision import (
     compare_historical_patterns,
+    historical_profile_for_trip,
     platform_history_for_trip,
     reach_probability_from_buffer,
 )
@@ -126,6 +127,7 @@ def evaluate_trip(
 
     platform_history = platform_history_for_trip(trip)
     historical_comparison = compare_historical_patterns(trip, platform_history)
+    route_profile = historical_profile_for_trip(trip)
 
     reported_delay = max(0, int(trip.get("leg1_delay_min", 0)))
     ping_age = int(trip.get("last_ping_age_min", 0))
@@ -134,7 +136,11 @@ def evaluate_trip(
     profile = str(trip.get("traveler_profile", "solo")).lower()
 
     baseline_walk = compute_walk_time(nsg_tier, profile, fog_density)
-    predicted_cross_min = max(baseline_walk, platform_history["p85_crossing_min"])
+    predicted_cross_min = max(
+        baseline_walk,
+        platform_history["p85_crossing_min"],
+        route_profile["base_platform_crossing_min"],
+    )
     walk_min = predicted_cross_min
     crowd_samples = int(crowd.get("sample_count", 0))
     learned_walk = crowd.get("avg_walk_time_min")
@@ -143,25 +149,25 @@ def evaluate_trip(
 
     hist_samples = int(history.get("sample_count", 0))
     hist_avg_delay = history.get("avg_delay_min")
-    delay_estimates = [
-        _as_number(value)
-        for value in (hist_avg_delay, external_avg_delay)
-        if value is not None
-    ]
-    learned_delay = (
-        int(round(sum(delay_estimates) / len(delay_estimates)))
-        if delay_estimates
-        else 0
-    )
     historical_expected_delay = int(
         historical_comparison["historical_expected_delay_mins"]
     )
-    estimated_delay = max(reported_delay, learned_delay, historical_expected_delay)
+    current_delay_min = reported_delay
+    remaining_distance = _as_number(trip.get("remaining_distance_km"), 0)
+    recovery_credit = (
+        route_profile["recovery_rate_min_per_100km"]
+        * max(0, remaining_distance)
+        / 100
+    )
+    projected_final_delay = round(max(0, current_delay_min - recovery_credit), 1)
 
     stale_buffer = compute_stale_buffer(ping_age)
-    effective_delay = estimated_delay + stale_buffer
-    effective_arr = leg1_arr + effective_delay
-    margin_min = leg2_dep - effective_arr - walk_min
+    effective_delay = projected_final_delay + stale_buffer
+    required_transfer_min = walk_min + stale_buffer
+    margin_min = round(
+        (leg2_dep - (leg1_arr + projected_final_delay)) - required_transfer_min,
+        1,
+    )
     scheduled_transfer_min = leg2_dep - leg1_arr
     effective_buffer = effective_delay + walk_min
 
@@ -185,7 +191,7 @@ def evaluate_trip(
     occasion_crowd_min = max(0, walk_min - predicted_cross_min)
     chart_breakdown = {
         "layover_mins": scheduled_transfer_min,
-        "predicted_arrival_delay": estimated_delay,
+        "predicted_arrival_delay": projected_final_delay,
         "predicted_cross_mins": predicted_cross_min,
         "occasion_crowd_mins": occasion_crowd_min,
         "stale_buffer_mins": stale_buffer,
@@ -213,16 +219,27 @@ def evaluate_trip(
         "walk_time_min": walk_min,
         "stale_buffer_min": stale_buffer,
         "effective_delay_min": effective_delay,
+        "current_delay_min": current_delay_min,
+        "projected_final_delay": projected_final_delay,
+        "recovery_credit_min": round(max(0, current_delay_min - projected_final_delay), 1),
+        "required_transfer_min": required_transfer_min,
+        "effective_margin": margin_min,
+        "corridor_used": route_profile["corridor_used"],
+        "historical_confidence": route_profile["historical_confidence"],
+        "historical_profile_match": route_profile["profile_match"],
+        "profile_median_delay_min": route_profile["median_delay_min"],
+        "profile_p90_delay_min": route_profile["p90_delay_min"],
+        "recovery_rate_min_per_100km": route_profile["recovery_rate_min_per_100km"],
         "effective_buffer": effective_buffer,
         "effective_buffer_breakdown": {
             "scheduled_transfer_min": scheduled_transfer_min,
-            "arrival_delay_min": estimated_delay,
+            "arrival_delay_min": projected_final_delay,
             "stale_uncertainty_min": stale_buffer,
             "platform_crossing_min": walk_min,
         },
         "patchy_data_note": patchy_note,
         "action": action,
-        "ticket_rules": build_ticket_rules(effective_delay, status),
+        "ticket_rules": build_ticket_rules(max(reported_delay, effective_delay), status),
         "crowd_forecast": _crowd_forecast(crowd, baseline_walk),
         "hist_samples": hist_samples,
         "hist_avg_delay_min": (

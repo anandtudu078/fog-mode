@@ -11,6 +11,12 @@ def load_history_priors() -> dict[str, Any]:
         return json.load(priors_file)
 
 
+@lru_cache(maxsize=1)
+def load_historical_profiles() -> dict[str, Any]:
+    with Path(__file__).with_name("historical_profiles.json").open(encoding="utf-8") as profiles_file:
+        return json.load(profiles_file)
+
+
 def _number(value: Any) -> float | None:
     if isinstance(value, bool) or value is None:
         return None
@@ -29,6 +35,78 @@ def _station_code(value: Any) -> str:
     station = str(value or "").strip()
     match = re.search(r"\(([A-Za-z0-9]+)\)\s*$", station)
     return (match.group(1) if match else station).strip().upper()
+
+
+def _trip_station_codes(trip: Mapping[str, Any]) -> list[str]:
+    fields = (
+        "junction", "from", "to", "origin", "destination", "source",
+        "leg1_from", "leg1_to", "leg2_from", "leg2_to",
+    )
+    return list(dict.fromkeys(
+        code
+        for field in fields
+        if (code := _station_code(trip.get(field)))
+    ))
+
+
+def _infer_profile_corridor(
+    trip: Mapping[str, Any], profiles: Mapping[str, Any]
+) -> str | None:
+    corridors = profiles.get("corridors", {})
+    station_codes = _trip_station_codes(trip)
+
+    for station in station_codes:
+        for corridor, profile in corridors.items():
+            if station in {str(code).upper() for code in profile.get("station_codes", [])}:
+                return str(corridor)
+
+    requested_corridor = _normalize(trip.get("corridor"))
+    for corridor in corridors:
+        if _normalize(corridor) == requested_corridor and corridor != "DEFAULT_NON_FOG":
+            return str(corridor)
+    return None
+
+
+def historical_profile_for_trip(trip: Mapping[str, Any]) -> dict[str, Any]:
+    """Resolve exact train profile, then a station-derived corridor, then fallback."""
+    profiles = load_historical_profiles()
+    trains = profiles.get("trains", {})
+    corridors = profiles.get("corridors", {})
+    train_number_match = re.search(r"(?<!\d)(\d{4,5})(?!\d)", str(trip.get("leg1_train", "")))
+    train_number = train_number_match.group(1) if train_number_match else ""
+    exact_profile = trains.get(train_number)
+
+    if exact_profile:
+        selected = exact_profile
+        match_type = "train"
+        confidence = "High"
+    else:
+        inferred_corridor = _infer_profile_corridor(trip, profiles)
+        if inferred_corridor and inferred_corridor in corridors:
+            selected = corridors[inferred_corridor]
+            match_type = "corridor"
+            confidence = "Medium"
+        else:
+            inferred_corridor = "DEFAULT_NON_FOG"
+            selected = corridors[inferred_corridor]
+            match_type = "default"
+            confidence = "Low"
+
+    junction = _station_code(trip.get("junction"))
+    junction_profile = profiles.get("junctions", {}).get(junction, {})
+    return {
+        "corridor_used": str(selected.get("corridor") or inferred_corridor),
+        "historical_confidence": confidence,
+        "profile_match": match_type,
+        "median_delay_min": float(selected.get("median_delay_min", 0)),
+        "p90_delay_min": float(selected.get("p90_delay_min", 0)),
+        "recovery_rate_min_per_100km": float(
+            selected.get("recovery_rate_min_per_100km", 0)
+        ),
+        "base_platform_crossing_min": int(
+            junction_profile.get("base_platform_crossing_min", 18)
+        ),
+    }
 
 
 def _interval_gap(value: float, interval: Any) -> float:

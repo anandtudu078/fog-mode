@@ -71,6 +71,9 @@ export default function CommuterStatus({
           ? "Delay and buffer estimates are retained for context; no current catch probability is available."
           : `Current effective delay ${evaluation.effective_delay_min} min · remaining transfer buffer ${evaluation.margin_min} min.`}
       </p>
+      <p className="mt-1 break-words text-[11px] leading-5 text-[var(--text-muted)] [overflow-wrap:anywhere]">
+        Profile {evaluation.corridor_used} · recovery credit {evaluation.recovery_credit_min} min · {evaluation.historical_confidence} match confidence · curated estimate
+      </p>
 
       <div className="mt-5 space-y-3">
         <TransferTimeline transfer={transfer} />
