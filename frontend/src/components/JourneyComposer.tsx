@@ -1,0 +1,261 @@
+"use client";
+
+import { ArrowRight, LoaderCircle, Luggage, Plus, Sun, TrainFront, UserRound, UsersRound, X } from "lucide-react";
+import { useState } from "react";
+import type { FormEvent } from "react";
+import SuggestInput from "@/components/SuggestInput";
+import { STATION_SUGGESTIONS, TRAIN_SUGGESTIONS } from "@/data/routes";
+
+export interface JourneyLeg {
+  from: string;
+  to: string;
+  train: string;
+  departure: string;
+  arrival: string;
+}
+
+export interface JourneyPlan {
+  legs: JourneyLeg[];
+  travelerProfile: "solo" | "heavy_luggage" | "family_elderly";
+  nsgTier: "NSG-1" | "NSG-2" | "NSG-3" | "NSG-4+";
+}
+
+interface JourneyComposerProps {
+  isStarting: boolean;
+  error: string;
+  onStart: (plan: JourneyPlan) => void;
+}
+
+const emptyLeg = (): JourneyLeg => ({
+  from: "",
+  to: "",
+  train: "",
+  departure: "",
+  arrival: "",
+});
+
+const travelerOptions = [
+  { value: "solo", label: "Solo", icon: UserRound },
+  { value: "heavy_luggage", label: "Luggage", icon: Luggage },
+  { value: "family_elderly", label: "Family", icon: UsersRound },
+] as const;
+
+function SegmentedChoices<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: T;
+  options: ReadonlyArray<{ value: T; label: string; icon: typeof Sun }>;
+  onChange: (value: T) => void;
+}) {
+  return (
+    <fieldset>
+      <legend className="field-label">{label}</legend>
+      <div className="mt-2 grid grid-cols-3 gap-2" role="group" aria-label={label}>
+        {options.map(({ value: option, label: optionLabel, icon: Icon }) => (
+          <button
+            key={option}
+            type="button"
+            aria-pressed={value === option}
+            onClick={() => onChange(option)}
+            className="segmented-choice min-w-0"
+          >
+            <Icon size={15} aria-hidden="true" />
+            <span className="truncate">{optionLabel}</span>
+          </button>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
+export default function JourneyComposer({ isStarting, error, onStart }: JourneyComposerProps) {
+  const [legs, setLegs] = useState<JourneyLeg[]>([emptyLeg()]);
+  const [travelerProfile, setTravelerProfile] = useState<JourneyPlan["travelerProfile"]>("solo");
+  const [nsgTier, setNsgTier] = useState<JourneyPlan["nsgTier"]>("NSG-1");
+  const canAddLeg = Boolean(legs.at(-1)?.to.trim());
+
+  function updateLeg(index: number, field: keyof JourneyLeg, value: string) {
+    setLegs((current) => {
+      const updated = current.map((leg, legIndex) =>
+        legIndex === index ? { ...leg, [field]: value } : leg,
+      );
+      for (let legIndex = 1; legIndex < updated.length; legIndex += 1) {
+        updated[legIndex] = { ...updated[legIndex], from: updated[legIndex - 1].to };
+      }
+      return updated;
+    });
+  }
+
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    onStart({ legs, travelerProfile, nsgTier });
+  }
+
+  return (
+    <section className="mx-auto max-w-5xl">
+      <div className="relative mb-7 overflow-hidden rounded-[1.65rem] bg-[#0b1220] px-5 py-7 text-white shadow-[0_20px_55px_rgb(11_18_32/14%)] sm:mb-8 sm:px-9 sm:py-9">
+        <div className="pointer-events-none absolute -right-10 -top-20 size-64 rounded-full border border-white/[0.07]" aria-hidden="true" />
+        <div className="pointer-events-none absolute -right-1 top-2 size-40 rounded-full border border-white/[0.06]" aria-hidden="true" />
+        <div className="relative max-w-3xl">
+          <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[#aeb9ca]">Travel with a little more ease</p>
+          <h1 className="mt-3 text-[30px] font-semibold leading-[1.08] tracking-[-0.045em] sm:text-[42px]">
+            A steadier way to make your connection.
+          </h1>
+          <p className="mt-3 max-w-xl text-sm leading-6 text-[#c2cad6] sm:text-[15px]">
+            Plan each train leg once. We’ll quietly watch the time between them.
+          </p>
+        </div>
+        <div className="absolute bottom-7 right-9 hidden items-center gap-2 text-white/60 sm:flex" aria-hidden="true">
+          <span className="size-1.5 rounded-full bg-white/50" />
+          <span className="h-px w-14 bg-white/20" />
+          <span className="size-2 rounded-full border border-white/55" />
+          <span className="h-px w-14 bg-white/20" />
+          <TrainFront size={17} strokeWidth={1.6} />
+        </div>
+      </div>
+
+      <form onSubmit={handleSubmit} className="surface-card min-w-0 p-4 sm:p-7">
+        <div className="mb-5 flex items-center justify-between gap-3 border-b border-[#edf0f3] pb-5 sm:mb-6">
+          <div>
+            <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[#8791a1]">Your route</p>
+            <h2 className="mt-1 text-[17px] font-semibold tracking-[-0.025em] text-[#182235]">Build your train journey</h2>
+          </div>
+          <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-xl bg-[#f1f3f6] text-[#354157]">
+            <TrainFront size={19} aria-hidden="true" />
+          </span>
+        </div>
+
+        <div className="space-y-4">
+          {legs.map((leg, index) => (
+            <fieldset key={index} className="leg-enter min-w-0 rounded-[1.15rem] border border-[#e8ebf0] bg-white p-4 sm:p-5">
+              <legend className="px-2 text-xs font-semibold tracking-wide text-[#445066]">Leg {index + 1}</legend>
+              <div className="grid min-w-0 gap-4 sm:grid-cols-2">
+                <SuggestInput
+                  id={`leg-${index + 1}-from`}
+                  label="From"
+                  value={leg.from}
+                  onChange={(value) => updateLeg(index, "from", value)}
+                  suggestions={STATION_SUGGESTIONS}
+                  placeholder="Station name or code"
+                  readOnly={index > 0}
+                />
+                <SuggestInput
+                  id={`leg-${index + 1}-to`}
+                  label={index === 0 ? "Destination / junction" : "Destination"}
+                  value={leg.to}
+                  onChange={(value) => updateLeg(index, "to", value)}
+                  suggestions={STATION_SUGGESTIONS}
+                  placeholder="Station name or code"
+                />
+                <SuggestInput
+                  id={`leg-${index + 1}-train`}
+                  label="Train name / number"
+                  value={leg.train}
+                  onChange={(value) => updateLeg(index, "train", value)}
+                  suggestions={TRAIN_SUGGESTIONS}
+                  placeholder="Train name or number"
+                  suggestionHint="Sample train suggestions · type any train"
+                />
+                <div className="grid grid-cols-2 gap-3">
+                  <label className="min-w-0">
+                    <span className="field-label">Departs</span>
+                    <input
+                      required
+                      type="time"
+                      value={leg.departure}
+                      onChange={(event) => updateLeg(index, "departure", event.target.value)}
+                      className="field-input tabular-nums"
+                    />
+                  </label>
+                  <label className="min-w-0">
+                    <span className="field-label">Arrives</span>
+                    <input
+                      required
+                      type="time"
+                      value={leg.arrival}
+                      onChange={(event) => updateLeg(index, "arrival", event.target.value)}
+                      className="field-input tabular-nums"
+                    />
+                  </label>
+                </div>
+              </div>
+              {index > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => setLegs((current) => current.slice(0, -1))}
+                  className="mt-3 inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-[#818a99] transition hover:bg-[#f5f6f8] hover:text-rose-700"
+                  aria-label={`Remove leg ${index + 1}`}
+                >
+                  <X size={14} aria-hidden="true" /> Remove last leg
+                </button>
+              ) : null}
+            </fieldset>
+          ))}
+        </div>
+
+        {canAddLeg ? (
+          <button
+            type="button"
+            onClick={() => setLegs((current) => [...current, { ...emptyLeg(), from: current.at(-1)?.to ?? "" }])}
+            className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-xl px-3 text-sm font-semibold text-[#29364b] transition hover:bg-[#f2f4f7] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#52617a]"
+          >
+            <Plus size={16} aria-hidden="true" /> Add connecting destination
+          </button>
+        ) : (
+          <p className="mt-3 text-xs leading-5 text-[#8992a0]">Enter a destination to add your next train and connection.</p>
+        )}
+
+        <div className="my-6 border-t border-[#edf0f3]" />
+        <div className="grid gap-5">
+          <SegmentedChoices
+            label="Traveling as"
+            value={travelerProfile}
+            options={travelerOptions}
+            onChange={setTravelerProfile}
+          />
+        </div>
+
+        <details className="group mt-5 rounded-xl border border-[#e8ebf0]">
+          <summary className="drawer-summary min-h-12 cursor-pointer px-4 py-3 text-xs">
+            <span>Station details</span>
+            <span className="text-[11px] font-normal text-[#8992a0]">Connection category</span>
+          </summary>
+          <div className="border-t border-[#edf0f3] px-4 pb-4 pt-3">
+            <label className="block max-w-xs">
+              <span className="field-label">Station category at connection</span>
+              <select
+                value={nsgTier}
+                onChange={(event) => setNsgTier(event.target.value as JourneyPlan["nsgTier"])}
+                className="field-input"
+              >
+                <option value="NSG-1">NSG-1</option>
+                <option value="NSG-2">NSG-2</option>
+                <option value="NSG-3">NSG-3</option>
+                <option value="NSG-4+">NSG-4+</option>
+              </select>
+            </label>
+          </div>
+        </details>
+
+        <div className="mt-6 flex flex-col gap-3 border-t border-[#edf0f3] pt-5 sm:flex-row sm:items-center sm:justify-between">
+          <p className="max-w-sm text-xs leading-5 text-[#8992a0]">
+            Sample station and train suggestions · type any station or train.
+          </p>
+          <button type="submit" disabled={isStarting || legs.length < 2} className="primary-button w-full sm:w-auto">
+            {isStarting ? <LoaderCircle className="animate-spin" size={17} aria-hidden="true" /> : null}
+            {isStarting ? "Starting monitoring…" : "Start Monitoring"}
+            {!isStarting ? <ArrowRight size={16} aria-hidden="true" /> : null}
+          </button>
+        </div>
+        {legs.length < 2 ? (
+          <p className="mt-2 text-right text-[11px] text-[#9aa2af]">Add at least one connecting train to start monitoring.</p>
+        ) : null}
+        {error ? <p role="alert" className="error-banner mt-4">{error}</p> : null}
+      </form>
+    </section>
+  );
+}

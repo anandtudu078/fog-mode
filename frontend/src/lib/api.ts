@@ -4,17 +4,19 @@ export interface Trip {
   nsg_tier: string;
   leg1_train: string;
   leg2_train: string;
+  leg1_arr_min?: number;
+  leg2_dep_min?: number;
   leg1_delay_min: number;
   last_ping_age_min: number;
   fog_density: string;
   traveler_profile: string;
   active?: boolean;
-  status?: string;
+  status?: TripEvaluation["status"];
   margin_min?: number;
 }
 
 export interface TripEvaluation {
-  status: string;
+  status: "GREEN" | "AMBER" | "RED" | "STOPPED";
   margin_min: number;
   walk_time_min: number;
   stale_buffer_min: number;
@@ -38,7 +40,6 @@ export interface CreateTripInput {
   leg2_train: string;
   leg1_arr: string;
   leg2_dep: string;
-  fog_density: string;
   traveler_profile: string;
 }
 
@@ -61,20 +62,19 @@ export interface SimulateDelayInput {
   trip_id: string;
   leg1_delay_min: number;
   last_ping_age_min: number;
-  fog_density: string;
 }
 
 export interface SimulateDelayResponse {
   trip_id: string;
-  old_status: string;
-  new_status: string;
+  old_status: TripEvaluation["status"];
+  new_status: TripEvaluation["status"];
   sns_alert_sent: boolean;
   evaluation: TripEvaluation;
 }
 
 export interface StopTripResponse {
   trip_id: string;
-  status: string;
+  status: "STOPPED";
   active: boolean;
 }
 
@@ -94,6 +94,25 @@ export interface FeedbackResponse {
 }
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL?.replace(/\/+$/, "");
+
+export async function checkApiReachability(): Promise<{
+  reachable: boolean;
+  latencyMs: number | null;
+}> {
+  if (!API_BASE_URL) return { reachable: false, latencyMs: null };
+
+  const startedAt = performance.now();
+  try {
+    const response = await fetch(`${API_BASE_URL}/status`, { cache: "no-store" });
+    const latencyMs = Math.round(performance.now() - startedAt);
+    return {
+      reachable: response.ok || response.status === 400,
+      latencyMs,
+    };
+  } catch {
+    return { reachable: false, latencyMs: null };
+  }
+}
 
 function errorMessage(payload: unknown): string | undefined {
   if (
