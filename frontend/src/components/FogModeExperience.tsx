@@ -287,13 +287,33 @@ export default function FogModeExperience() {
   }
 
   return (
-    <div className="flex min-h-screen w-full min-w-0 flex-col overflow-x-hidden bg-[var(--canvas)] text-[var(--text-primary)]">
-      <Header compact={activeScreen === "active"} />
+    <div className="relative isolate min-h-screen w-full min-w-0 overflow-x-hidden text-[var(--text-primary)]">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 z-0"
+        style={{
+          backgroundImage: 'url("/Vande_Bharat_image.jpg")',
+          backgroundSize: "cover",
+          backgroundPosition: "center 40%",
+          backgroundRepeat: "no-repeat",
+          opacity: 0.45,
+          filter: "grayscale(5%) contrast(1.05)",
+        }}
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 z-0"
+        style={{
+          background: "linear-gradient(to bottom, rgba(248,250,252,0.12) 0%, rgba(248,250,252,0.42) 55%, rgba(248,250,252,0.72) 100%)",
+        }}
+      />
+      <div className="relative z-10 flex min-h-screen w-full min-w-0 flex-col">
+        <Header compact={activeScreen === "active"} />
 
-      <main id="main" className="mx-auto w-full min-w-0 max-w-6xl flex-1 px-4 pb-10 pt-6 sm:px-8 sm:pt-9">
-        {activeScreen === "plan" ? (
-          <JourneyComposer isStarting={isStarting} error={pageError} onStart={startMonitoring} />
-        ) : (
+        <main id="main" className="mx-auto w-full min-w-0 max-w-6xl flex-1 px-4 pb-10 pt-6 sm:px-8 sm:pt-9">
+          {activeScreen === "plan" ? (
+            <JourneyComposer isStarting={isStarting} error={pageError} onStart={startMonitoring} />
+          ) : (
           <section className="mx-auto max-w-4xl">
             <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
               <button type="button" onClick={planAnotherJourney} className="inline-flex min-h-11 items-center gap-2 rounded-lg px-2 text-sm font-medium text-[var(--text-secondary)] transition hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]">
@@ -433,15 +453,16 @@ export default function FogModeExperience() {
               </div>
             </details>
           </section>
-        )}
-      </main>
+          )}
+        </main>
 
-      <footer className="w-full min-w-0 border-t border-[var(--hairline)] bg-[var(--surface)]">
-        <p className="mx-auto flex max-w-6xl items-start gap-2 px-4 py-4 text-xs leading-5 text-[var(--text-muted)] sm:px-8">
-          <ArrowRight className="mt-0.5 shrink-0" size={13} aria-hidden="true" />
-          Fog Mode is a planning aid. Always confirm live details with official Indian Railways and NTES sources.
-        </p>
-      </footer>
+        <footer className="w-full min-w-0 border-t border-[var(--hairline)] bg-[var(--surface)]">
+          <p className="mx-auto flex max-w-6xl items-start gap-2 px-4 py-4 text-xs leading-5 text-[var(--text-muted)] sm:px-8">
+            <ArrowRight className="mt-0.5 shrink-0" size={13} aria-hidden="true" />
+            Fog Mode is a planning aid. Always confirm live details with official Indian Railways and NTES sources.
+          </p>
+        </footer>
+      </div>
     </div>
   );
 }

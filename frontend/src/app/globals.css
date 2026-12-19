@@ -2,7 +2,7 @@
 
 :root {
   --canvas: #F8FAFC;
-  --surface: #FFFFFF;
+  --surface: rgb(255 255 255 / 95%);
   --subtle: #F1F5F9;
   --hairline: #E2E8F0;
   --text-primary: #0F172A;

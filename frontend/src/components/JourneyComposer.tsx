@@ -185,7 +185,7 @@ export default function JourneyComposer({ isStarting, error, onStart }: JourneyC
         <div className="mb-5 flex items-center justify-between gap-3 border-b border-[var(--hairline)] pb-5 sm:mb-6">
           <div>
             <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[var(--text-muted)]">Your route</p>
-            <h2 className="mt-1 text-[17px] font-semibold tracking-[-0.025em] text-[var(--text-primary)]">Build your train journey</h2>
+            <h2 className="mt-1 text-[17px] font-semibold tracking-[-0.025em] text-[var(--text-primary)]">We Build Your Train Journey</h2>
           </div>
           <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-xl bg-[var(--subtle)] text-[var(--text-secondary)]">
             <TrainFront size={19} aria-hidden="true" />
