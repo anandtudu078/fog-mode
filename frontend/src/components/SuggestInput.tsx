@@ -98,7 +98,7 @@ export default function SuggestInput({
           id={listId}
           role="listbox"
           aria-label={`${label} suggestions`}
-          className="absolute z-20 mt-1 max-h-52 w-full overflow-auto rounded-xl border border-[#e1e5eb] bg-white p-1 shadow-[0_12px_30px_rgb(11_18_32/12%)]"
+          className="absolute z-20 mt-1 max-h-52 w-full overflow-auto rounded-xl border border-[var(--hairline)] bg-[var(--surface)] p-1 shadow-[0_12px_30px_rgb(15_23_42/12%)]"
         >
           {matches.map((suggestion, index) => (
             <li
@@ -106,18 +106,18 @@ export default function SuggestInput({
               id={`${listId}-${index}`}
               role="option"
               aria-selected={index === activeIndex}
-              className={`min-h-11 rounded-lg ${index === activeIndex ? "bg-[#f1f3f6]" : ""}`}
+              className={`min-h-11 rounded-lg ${index === activeIndex ? "bg-[var(--subtle)]" : ""}`}
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => choose(suggestion)}
             >
-              <span className="flex min-h-11 items-center break-words rounded-lg px-3 py-2 text-sm text-[#273449] [overflow-wrap:anywhere] hover:bg-[#f7f8fa]">
+              <span className="flex min-h-11 items-center break-words rounded-lg px-3 py-2 text-sm text-[var(--text-primary)] [overflow-wrap:anywhere] hover:bg-[var(--subtle)]">
                 {suggestion.label}
               </span>
             </li>
           ))}
         </ul>
       ) : null}
-      <p className="mt-1 text-[11px] text-[#89958e]">{suggestionHint}</p>
+      <p className="mt-1 text-[11px] text-[var(--text-muted)]">{suggestionHint}</p>
     </div>
   );
 }

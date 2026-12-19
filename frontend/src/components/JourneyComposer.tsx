@@ -29,6 +29,8 @@ export interface JourneyPlan {
   legs: JourneyLeg[];
   travelerProfile: "solo" | "heavy_luggage" | "family_elderly";
   nsgTier: "NSG-1" | "NSG-2" | "NSG-3" | "NSG-4+";
+  alertEmail?: string;
+  alertPhone?: string;
 }
 
 interface JourneyComposerProps {
@@ -91,6 +93,8 @@ export default function JourneyComposer({ isStarting, error, onStart }: JourneyC
   const [legs, setLegs] = useState<JourneyLeg[]>([emptyLeg()]);
   const [travelerProfile, setTravelerProfile] = useState<JourneyPlan["travelerProfile"]>("solo");
   const [nsgTier, setNsgTier] = useState<JourneyPlan["nsgTier"]>("NSG-1");
+  const [alertEmail, setAlertEmail] = useState("");
+  const [alertPhone, setAlertPhone] = useState("");
   const canAddLeg = Boolean(legs.at(-1)?.to.trim());
 
   function applySchedules(nextLegs: JourneyLeg[]): JourneyLeg[] {
@@ -143,24 +147,32 @@ export default function JourneyComposer({ isStarting, error, onStart }: JourneyC
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    onStart({ legs, travelerProfile, nsgTier });
+    const normalizedEmail = alertEmail.trim().toLowerCase();
+    const trimmedPhone = alertPhone.trim();
+    onStart({
+      legs,
+      travelerProfile,
+      nsgTier,
+      ...(normalizedEmail ? { alertEmail: normalizedEmail } : {}),
+      ...(trimmedPhone ? { alertPhone: trimmedPhone } : {}),
+    });
   }
 
   return (
     <section className="mx-auto max-w-5xl">
-      <div className="relative mb-7 overflow-hidden rounded-[1.65rem] bg-[#0b1220] px-5 py-7 text-white shadow-[0_20px_55px_rgb(11_18_32/14%)] sm:mb-8 sm:px-9 sm:py-9">
+      <div className="relative mb-7 overflow-hidden rounded-[1.65rem] bg-[var(--primary)] px-5 py-7 text-white shadow-[0_20px_55px_rgb(30_58_138/18%)] sm:mb-8 sm:px-9 sm:py-9">
         <div className="pointer-events-none absolute -right-10 -top-20 size-64 rounded-full border border-white/[0.07]" aria-hidden="true" />
         <div className="pointer-events-none absolute -right-1 top-2 size-40 rounded-full border border-white/[0.06]" aria-hidden="true" />
         <div className="relative max-w-3xl">
-          <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[#aeb9ca]">Travel with a little more ease</p>
+          <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[#DBEAFE]">Travel with a little more ease</p>
           <h1 className="mt-3 text-[30px] font-semibold leading-[1.08] tracking-[-0.045em] sm:text-[42px]">
             A steadier way to make your connection.
           </h1>
-          <p className="mt-3 max-w-xl text-sm leading-6 text-[#c2cad6] sm:text-[15px]">
+          <p className="mt-3 max-w-xl text-sm leading-6 text-[#E2E8F0] sm:text-[15px]">
             Plan each train leg once. We’ll quietly watch the time between them.
           </p>
         </div>
-        <div className="absolute bottom-7 right-9 hidden items-center gap-2 text-white/60 sm:flex" aria-hidden="true">
+      <div className="absolute bottom-7 right-9 hidden items-center gap-2 text-white/60 sm:flex" aria-hidden="true">
           <span className="size-1.5 rounded-full bg-white/50" />
           <span className="h-px w-14 bg-white/20" />
           <span className="size-2 rounded-full border border-white/55" />
@@ -170,12 +182,12 @@ export default function JourneyComposer({ isStarting, error, onStart }: JourneyC
       </div>
 
       <form onSubmit={handleSubmit} className="surface-card min-w-0 p-4 sm:p-7">
-        <div className="mb-5 flex items-center justify-between gap-3 border-b border-[#edf0f3] pb-5 sm:mb-6">
+        <div className="mb-5 flex items-center justify-between gap-3 border-b border-[var(--hairline)] pb-5 sm:mb-6">
           <div>
-            <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[#8791a1]">Your route</p>
-            <h2 className="mt-1 text-[17px] font-semibold tracking-[-0.025em] text-[#182235]">Build your train journey</h2>
+            <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[var(--text-muted)]">Your route</p>
+            <h2 className="mt-1 text-[17px] font-semibold tracking-[-0.025em] text-[var(--text-primary)]">Build your train journey</h2>
           </div>
-          <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-xl bg-[#f1f3f6] text-[#354157]">
+          <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-xl bg-[var(--subtle)] text-[var(--text-secondary)]">
             <TrainFront size={19} aria-hidden="true" />
           </span>
         </div>
@@ -187,8 +199,8 @@ export default function JourneyComposer({ isStarting, error, onStart }: JourneyC
               index === 0 || normalizeStation(leg.from) === normalizeStation(schedule.from),
             );
             return (
-            <fieldset key={index} className="leg-enter min-w-0 rounded-[1.15rem] border border-[#e8ebf0] bg-white p-4 sm:p-5">
-              <legend className="px-2 text-xs font-semibold tracking-wide text-[#445066]">Leg {index + 1}</legend>
+            <fieldset key={index} className="leg-enter min-w-0 rounded-[1.15rem] border border-[var(--hairline)] bg-[var(--surface)] p-4 sm:p-5">
+              <legend className="px-2 text-xs font-semibold tracking-wide text-[var(--text-secondary)]">Leg {index + 1}</legend>
               <div className="grid min-w-0 gap-4 sm:grid-cols-2">
                 <SuggestInput
                   id={`leg-${index + 1}-from`}
@@ -218,14 +230,14 @@ export default function JourneyComposer({ isStarting, error, onStart }: JourneyC
                 />
                 {resolution.candidates.length > 1 && candidateSchedules.length > 0 ? (
                   <div className="sm:col-span-2" aria-label={`Choose a direction for leg ${index + 1}`}>
-                    <p className="text-[11px] font-medium text-[#687386]">Choose the matching direction</p>
+                    <p className="text-[11px] font-medium text-[var(--text-secondary)]">Choose the matching direction</p>
                     <div className="mt-2 flex flex-wrap gap-2">
                       {candidateSchedules.map((schedule) => (
                         <button
                           key={`${schedule.trainNumber}-${schedule.from}-${schedule.to}`}
                           type="button"
                           onClick={() => chooseSchedule(index, schedule)}
-                          className="min-h-11 rounded-full border border-[#e2e7ee] bg-[#f8f9fb] px-3 text-left text-[11px] font-medium text-[#465268] transition hover:border-[#bac4d2] hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#52617a]"
+                          className="min-h-11 rounded-full border border-[var(--hairline)] bg-[var(--subtle)] px-3 text-left text-[11px] font-medium text-[var(--text-secondary)] transition hover:border-[var(--text-muted)] hover:bg-[var(--surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
                         >
                           {schedule.trainNumber} · {schedule.from} → {schedule.to} · {schedule.departs}–{schedule.arrives}{schedule.arrivesDayOffset ? " +1d" : ""}
                         </button>
@@ -258,7 +270,7 @@ export default function JourneyComposer({ isStarting, error, onStart }: JourneyC
                   </label>
                 </div>
                 {resolution.schedule ? (
-                  <p className="sm:col-span-2 text-[10px] text-[#8992a0]">
+                  <p className="sm:col-span-2 text-[10px] text-[var(--text-muted)]">
                     Auto-filled (editable) · sample timetable{leg.arrivesDayOffset ? " · arrives next day" : ""}
                   </p>
                 ) : null}
@@ -267,7 +279,7 @@ export default function JourneyComposer({ isStarting, error, onStart }: JourneyC
                 <button
                   type="button"
                   onClick={() => setLegs((current) => current.slice(0, -1))}
-                  className="mt-3 inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-[#818a99] transition hover:bg-[#f5f6f8] hover:text-rose-700"
+                  className="mt-3 inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-[var(--text-muted)] transition hover:bg-[var(--subtle)] hover:text-[var(--red)]"
                   aria-label={`Remove leg ${index + 1}`}
                 >
                   <X size={14} aria-hidden="true" /> Remove last leg
@@ -282,15 +294,15 @@ export default function JourneyComposer({ isStarting, error, onStart }: JourneyC
           <button
             type="button"
             onClick={() => setLegs((current) => [...current, { ...emptyLeg(), from: current.at(-1)?.to ?? "" }])}
-            className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-xl px-3 text-sm font-semibold text-[#29364b] transition hover:bg-[#f2f4f7] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#52617a]"
+            className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-xl px-3 text-sm font-semibold text-[var(--primary)] transition hover:bg-[var(--subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
           >
             <Plus size={16} aria-hidden="true" /> Add connecting destination
           </button>
         ) : (
-          <p className="mt-3 text-xs leading-5 text-[#8992a0]">Enter a destination to add your next train and connection.</p>
+          <p className="mt-3 text-xs leading-5 text-[var(--text-muted)]">Enter a destination to add your next train and connection.</p>
         )}
 
-        <div className="my-6 border-t border-[#edf0f3]" />
+        <div className="my-6 border-t border-[var(--hairline)]" />
         <div className="grid gap-5">
           <SegmentedChoices
             label="Traveling as"
@@ -300,12 +312,45 @@ export default function JourneyComposer({ isStarting, error, onStart }: JourneyC
           />
         </div>
 
-        <details className="group mt-5 rounded-xl border border-[#e8ebf0]">
+        <section className="mt-5 rounded-xl border border-[var(--hairline)] bg-[var(--subtle)] p-4 sm:p-5" aria-labelledby="alert-delivery-heading">
+          <div>
+            <h3 id="alert-delivery-heading" className="text-sm font-semibold text-[var(--text-primary)]">Alert delivery (optional)</h3>
+            <p className="mt-1 text-[11px] leading-5 text-[var(--text-secondary)]">
+              Optional: 1-tap SNS email confirmation for AMBER/RED changes. India +91 SMS stays deferred pending TRAI DLT setup; you can also share the /trip/&lt;id&gt; link.
+            </p>
+          </div>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            <label className="min-w-0">
+              <span className="field-label">Alert email</span>
+              <input
+                type="email"
+                autoComplete="email"
+                placeholder="you@example.com"
+                value={alertEmail}
+                onChange={(event) => setAlertEmail(event.target.value)}
+                className="field-input min-h-11"
+              />
+            </label>
+            <label className="min-w-0">
+              <span className="field-label">Mobile number (SMS)</span>
+              <input
+                type="tel"
+                autoComplete="tel"
+                placeholder="+9198XXXXXXXX"
+                value={alertPhone}
+                onChange={(event) => setAlertPhone(event.target.value)}
+                className="field-input min-h-11"
+              />
+            </label>
+          </div>
+        </section>
+
+        <details className="group mt-5 rounded-xl border border-[var(--hairline)]">
           <summary className="drawer-summary min-h-12 cursor-pointer px-4 py-3 text-xs">
             <span>Station details</span>
-            <span className="text-[11px] font-normal text-[#8992a0]">Connection category</span>
+            <span className="text-[11px] font-normal text-[var(--text-muted)]">Connection category</span>
           </summary>
-          <div className="border-t border-[#edf0f3] px-4 pb-4 pt-3">
+          <div className="border-t border-[var(--hairline)] px-4 pb-4 pt-3">
             <label className="block max-w-xs">
               <span className="field-label">Station category at connection</span>
               <select
@@ -322,8 +367,8 @@ export default function JourneyComposer({ isStarting, error, onStart }: JourneyC
           </div>
         </details>
 
-        <div className="mt-6 flex flex-col gap-3 border-t border-[#edf0f3] pt-5 sm:flex-row sm:items-center sm:justify-between">
-          <p className="max-w-sm text-xs leading-5 text-[#8992a0]">
+        <div className="mt-6 flex flex-col gap-3 border-t border-[var(--hairline)] pt-5 sm:flex-row sm:items-center sm:justify-between">
+          <p className="max-w-sm text-xs leading-5 text-[var(--text-muted)]">
             Sample station and train suggestions · type any station or train.
           </p>
           <button type="submit" disabled={isStarting || legs.length < 2} className="primary-button w-full sm:w-auto">
@@ -333,7 +378,7 @@ export default function JourneyComposer({ isStarting, error, onStart }: JourneyC
           </button>
         </div>
         {legs.length < 2 ? (
-          <p className="mt-2 text-right text-[11px] text-[#9aa2af]">Add at least one connecting train to start monitoring.</p>
+          <p className="mt-2 text-right text-[11px] text-[var(--text-muted)]">Add at least one connecting train to start monitoring.</p>
         ) : null}
         {error ? <p role="alert" className="error-banner mt-4">{error}</p> : null}
       </form>

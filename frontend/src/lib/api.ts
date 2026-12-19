@@ -32,6 +32,22 @@ export interface HistoricalComparison {
   on_time_probability: number;
   comparison_summary: string;
   source: string;
+  date_window?: string | { start?: string; end?: string; start_date?: string; end_date?: string };
+  context_factors?: ContextFactors;
+}
+
+export interface ContextFactors {
+  date_window?: string | { start?: string; end?: string; start_date?: string; end_date?: string };
+  recovered_count?: number;
+  missed_count?: number;
+  made_connection_count?: number;
+  missed_connection_count?: number;
+  recent_runs?: Array<{
+    run_id?: string | number;
+    date?: string;
+    actual_delay_min?: number;
+    made_connection?: boolean;
+  }>;
 }
 
 export interface PlatformHistory {
@@ -85,6 +101,18 @@ export interface TripEvaluation {
   remaining_distance_pace_delta: number;
   on_time_probability: number;
   comparison_summary: string;
+  context_factors?: ContextFactors;
+}
+
+export interface AlertSummary {
+  alert_email_masked?: string | null;
+  alert_phone_masked?: string | null;
+  email?: string | null;
+  phone?: string | null;
+  email_status?: string;
+  sms_status?: string;
+  phone_status?: string;
+  email_subscription_status?: string;
 }
 
 export interface CreateTripInput {
@@ -95,6 +123,8 @@ export interface CreateTripInput {
   leg1_arr: string;
   leg2_dep: string;
   traveler_profile: TravelerProfile;
+  alert_email?: string;
+  alert_phone?: string;
   schedule_metadata?: {
     leg1_arr_day_offset: number;
     leg2_dep_day_offset: number;
@@ -109,6 +139,8 @@ export interface CreateTripResponse {
   trip: Trip;
   evaluation: TripEvaluation;
   sns_alert_sent: boolean;
+  alert_summary?: AlertSummary;
+  rescue_url?: string;
   historical_comparison: HistoricalComparison;
   platform_history: PlatformHistory;
   reach_probability_pct: number;
@@ -122,6 +154,8 @@ export interface TripStatusResponse {
   evaluation: TripEvaluation;
   data_source?: string;
   sns_alert_sent?: boolean;
+  alert_summary?: AlertSummary;
+  rescue_url?: string;
   historical_comparison: HistoricalComparison;
   platform_history: PlatformHistory;
   reach_probability_pct: number;
@@ -142,6 +176,8 @@ export interface SimulateDelayResponse {
   new_status: TripEvaluation["status"];
   sns_alert_sent: boolean;
   evaluation: TripEvaluation;
+  alert_summary?: AlertSummary;
+  rescue_url?: string;
   historical_comparison: HistoricalComparison;
   platform_history: PlatformHistory;
   reach_probability_pct: number;
@@ -153,6 +189,8 @@ export interface StopTripResponse {
   trip_id: string;
   status: "STOPPED";
   active: boolean;
+  alert_summary?: AlertSummary;
+  rescue_url?: string;
   request_id?: string;
 }
 

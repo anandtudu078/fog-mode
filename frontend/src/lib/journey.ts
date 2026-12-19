@@ -1,8 +1,10 @@
-import type { Trip, TripEvaluation } from "@/lib/api";
+import type { AlertSummary, Trip, TripEvaluation } from "@/lib/api";
 
 export interface MonitoredTransfer {
   trip: Trip;
   evaluation: TripEvaluation;
+  alertSummary?: AlertSummary;
+  rescueUrl?: string;
   dataSource?: string;
   requestId?: string;
   alertMessage: string;

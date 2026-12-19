@@ -1,3 +1,14 @@
+"use client";
+
+import { Share2 } from "lucide-react";
+import { useState } from "react";
+import CatchProbabilityGauge from "@/components/CatchProbabilityGauge";
+import HonestDataBadge from "@/components/HonestDataBadge";
+import PlanBAlternatives from "@/components/PlanBAlternatives";
+import ShareDelayDialog from "@/components/ShareDelayDialog";
+import TransferTimeline from "@/components/TransferTimeline";
+import WhatIfDelay from "@/components/WhatIfDelay";
+import { isTripActive } from "@/lib/journey";
 import type { MonitoredTransfer } from "@/lib/journey";
 
 const verdicts = {
@@ -10,9 +21,21 @@ const verdicts = {
 interface CommuterStatusProps {
   transfer: MonitoredTransfer;
   index: number;
+  isCheckingLive: boolean;
+  isSyncingDelay: boolean;
+  onCheckLive: (tripId: string) => void;
+  onSyncDelay: (tripId: string, addedDelayMin: number) => Promise<void>;
 }
 
-export default function CommuterStatus({ transfer, index }: CommuterStatusProps) {
+export default function CommuterStatus({
+  transfer,
+  index,
+  isCheckingLive,
+  isSyncingDelay,
+  onCheckLive,
+  onSyncDelay,
+}: CommuterStatusProps) {
+  const [isShareOpen, setIsShareOpen] = useState(false);
   const { trip, evaluation } = transfer;
   const verdict = verdicts[evaluation.status];
   const atRisk = evaluation.status === "AMBER" || evaluation.status === "RED";
@@ -20,62 +43,87 @@ export default function CommuterStatus({ transfer, index }: CommuterStatusProps)
 
   return (
     <article className="surface-card min-w-0 p-5 sm:p-7">
-      <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="min-w-0">
-          <p className="text-[10px] font-semibold uppercase tracking-[0.17em] text-[#8992a0]">
+          <p className="text-[10px] font-semibold uppercase tracking-[0.17em] text-[var(--text-muted)]">
             Connection {index + 1} · {trip.junction}
           </p>
-          <h2 className="mt-1.5 break-words text-xl font-semibold tracking-[-0.035em] text-[#111b2d] sm:text-[22px]">
+          <h2 className="mt-1.5 break-words text-xl font-semibold tracking-[-0.035em] text-[var(--text-primary)] sm:text-[22px]">
             {verdict.title}
           </h2>
         </div>
-        <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+        <div className="flex shrink-0 items-center gap-3">
           <span className={`rounded-full border px-3 py-1.5 text-[10px] font-bold tracking-[0.1em] ${verdict.className}`}>
             {evaluation.status}
           </span>
-          <span
-            className={`rounded-full border px-3 py-1.5 text-[10px] font-semibold tabular-nums ${verdict.className}`}
-            aria-label={evaluation.status === "STOPPED"
-              ? "No live reach estimate; monitoring ended"
-              : `${evaluation.reach_probability_pct}% estimated chance of making the connection`}
-          >
-            {evaluation.status === "STOPPED"
-              ? "No live estimate"
-              : `${evaluation.reach_probability_pct}% estimate`}
-          </span>
+          <CatchProbabilityGauge evaluation={evaluation} />
         </div>
       </div>
 
-      <p className="mt-4 break-words text-sm leading-6 text-[#455166] [overflow-wrap:anywhere]">
+      <p className="mt-4 break-words text-sm leading-6 text-[var(--text-secondary)] [overflow-wrap:anywhere]">
         {evaluation.status === "STOPPED"
           ? "Monitoring has ended. Confirm current train and platform details with official sources."
           : evaluation.action}
       </p>
 
+      <p className="mt-2 text-[11px] leading-5 text-[var(--text-secondary)]">
+        {evaluation.status === "STOPPED"
+          ? "Delay and buffer estimates are retained for context; no current catch probability is available."
+          : `Current effective delay ${evaluation.effective_delay_min} min · remaining transfer buffer ${evaluation.margin_min} min.`}
+      </p>
+
+      <div className="mt-5 space-y-3">
+        <TransferTimeline transfer={transfer} />
+        <PlanBAlternatives transfer={transfer} />
+      </div>
+
       {atRisk ? (
-        <div className="mt-4 rounded-xl border border-[#f0dfc7] bg-[#fffbf5] px-4 py-3.5">
-          <p className="text-xs font-semibold text-[#4d3920]">
+        <div className="mt-4 rounded-xl border border-[var(--amber-border)] bg-[var(--amber-surface)] px-4 py-3.5">
+          <p className="text-xs font-semibold text-[var(--amber)]">
             Backup train: {trip.leg2_train}
           </p>
           {showTicketRules && evaluation.ticket_rules.length > 0 ? (
             <div className="mt-2">
-              <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[#785c36]">
+              <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--amber)]">
                 Ticket guidance
               </p>
-              <ul className="mt-1.5 list-disc space-y-1 pl-4 text-[11px] leading-5 text-[#5e513f] [overflow-wrap:anywhere]">
+              <ul className="mt-1.5 list-disc space-y-1 pl-4 text-[11px] leading-5 text-[var(--text-primary)] [overflow-wrap:anywhere]">
                 {evaluation.ticket_rules.map((rule) => <li key={rule} className="break-words">{rule}</li>)}
               </ul>
             </div>
           ) : null}
         </div>
       ) : showTicketRules && evaluation.ticket_rules.length > 0 ? (
-        <div className="mt-4 rounded-xl border border-[#e8ebf0] bg-[#f7f8fa] px-4 py-3.5">
-          <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[#788396]">Ticket guidance</p>
-          <ul className="mt-1.5 list-disc space-y-1 pl-4 text-[11px] leading-5 text-[#657084] [overflow-wrap:anywhere]">
+        <div className="mt-4 rounded-xl border border-[var(--hairline)] bg-[var(--subtle)] px-4 py-3.5">
+          <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-muted)]">Ticket guidance</p>
+          <ul className="mt-1.5 list-disc space-y-1 pl-4 text-[11px] leading-5 text-[var(--text-secondary)] [overflow-wrap:anywhere]">
             {evaluation.ticket_rules.map((rule) => <li key={rule} className="break-words">{rule}</li>)}
           </ul>
         </div>
       ) : null}
+
+      <div className="mt-5 flex flex-wrap items-center gap-2">
+        {isTripActive(trip) ? (
+          <button type="button" onClick={() => onCheckLive(trip.trip_id)} disabled={isCheckingLive} className="secondary-button min-h-11">
+            {isCheckingLive ? "Checking live status…" : "Check live status"}
+          </button>
+        ) : null}
+        <button type="button" onClick={() => setIsShareOpen(true)} className="secondary-button share-button min-h-11">
+          <Share2 size={15} aria-hidden="true" /> Share delay check
+        </button>
+      </div>
+      {transfer.liveError ? <p role="alert" className="error-banner mt-3">{transfer.liveError}</p> : null}
+
+      <details className="group mt-4 rounded-xl border border-[var(--hairline)] bg-[var(--subtle)]">
+        <summary className="min-h-12 cursor-pointer px-4 py-3 text-xs font-semibold text-[var(--text-primary)]">
+          Details · data confidence and what-if
+        </summary>
+        <div className="space-y-3 border-t border-[var(--hairline)] p-3 sm:p-4">
+          <HonestDataBadge evaluation={evaluation} />
+          <WhatIfDelay transfer={transfer} isSyncing={isSyncingDelay} onSync={onSyncDelay} />
+        </div>
+      </details>
+      <ShareDelayDialog transfer={transfer} open={isShareOpen} onClose={() => setIsShareOpen(false)} />
     </article>
   );
 }

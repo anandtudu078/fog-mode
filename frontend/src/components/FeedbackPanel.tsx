@@ -72,7 +72,7 @@ export default function FeedbackPanel({ transfers }: FeedbackPanelProps) {
         <span className="inline-flex items-center gap-2.5"><MessageSquareText size={16} aria-hidden="true" /> Log journey outcome</span>
         <ChevronDown size={16} className="transition group-open:rotate-180" aria-hidden="true" />
       </summary>
-      <form onSubmit={handleSubmit} className="grid gap-4 border-t border-[#edf0f4] px-4 py-4 sm:grid-cols-2 sm:p-5">
+      <form onSubmit={handleSubmit} className="grid gap-4 border-t border-[var(--hairline)] px-4 py-4 sm:grid-cols-2 sm:p-5">
         {transfers.length > 1 ? (
           <label className="sm:col-span-2">
             <span className="field-label">Connection</span>
@@ -140,8 +140,8 @@ export default function FeedbackPanel({ transfers }: FeedbackPanelProps) {
             {isSubmitting ? <LoaderCircle size={15} className="animate-spin" aria-hidden="true" /> : null}
             {isSubmitting ? "Saving…" : "Save journey outcome"}
           </button>
-          <p className="mt-2 text-[10px] leading-5 text-[#8992a0]">Your connection’s train and station are attached automatically.</p>
-          {message ? <p role="status" className="mt-2 text-xs text-[#157347]">{message}</p> : null}
+          <p className="mt-2 text-[10px] leading-5 text-[var(--text-muted)]">Your connection’s train and station are attached automatically.</p>
+          {message ? <p role="status" className="mt-2 text-xs text-[var(--green)]">{message}</p> : null}
           {error ? <p role="alert" className="error-banner mt-2">{error}</p> : null}
         </div>
       </form>

@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, ArrowRight, ChevronDown, LoaderCircle } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, ChevronDown, Copy, LoaderCircle } from "lucide-react";
 import { useEffect, useState } from "react";
 import CommuterStatus from "@/components/CommuterStatus";
 import FeedbackPanel from "@/components/FeedbackPanel";
@@ -43,6 +43,8 @@ export default function FogModeExperience() {
   const [apiLatency, setApiLatency] = useState<number>();
   const [pageError, setPageError] = useState("");
   const [journeyRoute, setJourneyRoute] = useState("");
+  const [copiedRescueTripId, setCopiedRescueTripId] = useState<string>();
+  const [rescueCopyErrorTripId, setRescueCopyErrorTripId] = useState<string>();
   const activeCount = transfers.filter(({ trip }) => isTripActive(trip)).length;
   const latestRequestId = [...transfers].reverse().find(({ requestId }) => requestId)?.requestId;
 
@@ -82,11 +84,15 @@ export default function FogModeExperience() {
           leg1_arr: arrivingLeg.arrival,
           leg2_dep: connectingLeg.departure,
           traveler_profile: plan.travelerProfile,
+          ...(plan.alertEmail ? { alert_email: plan.alertEmail } : {}),
+          ...(plan.alertPhone ? { alert_phone: plan.alertPhone } : {}),
           schedule_metadata: getTransferScheduleMetadata(plan.legs, index),
         });
         createdTransfers.push({
           trip: created.trip,
           evaluation: created.evaluation,
+          alertSummary: created.alert_summary,
+          rescueUrl: created.rescue_url,
           dataSource: "dynamodb_stored",
           requestId: created.request_id,
           alertMessage: alertMessage(created.sns_alert_sent, "NEW", created.evaluation.status),
@@ -122,6 +128,8 @@ export default function FogModeExperience() {
           ...transfer,
           trip: response.trip,
           evaluation: response.evaluation,
+          alertSummary: response.alert_summary ?? transfer.alertSummary,
+          rescueUrl: response.rescue_url ?? transfer.rescueUrl,
           dataSource: response.data_source,
           requestId: response.request_id ?? transfer.requestId,
           alertMessage: alertMessage(
@@ -166,6 +174,8 @@ export default function FogModeExperience() {
             margin_min: response.evaluation.margin_min,
           },
           evaluation: response.evaluation,
+          alertSummary: response.alert_summary ?? transfer.alertSummary,
+          rescueUrl: response.rescue_url ?? transfer.rescueUrl,
           requestId: response.request_id ?? transfer.requestId,
           alertMessage: alertMessage(response.sns_alert_sent, response.old_status, response.new_status),
         };
@@ -174,6 +184,16 @@ export default function FogModeExperience() {
     } finally {
       setSimulatorTripId(undefined);
     }
+  }
+
+  async function syncWhatIfDelay(tripId: string, addedDelayMin: number): Promise<void> {
+    const transfer = transfers.find(({ trip }) => trip.trip_id === tripId);
+    if (!transfer) throw new Error("Could not find this monitored connection.");
+    await applySimulatedDelay(
+      tripId,
+      transfer.trip.leg1_delay_min + addedDelayMin,
+      transfer.trip.last_ping_age_min,
+    );
   }
 
   async function changeTravelerProfile(profile: TravelerProfile) {
@@ -200,6 +220,8 @@ export default function FogModeExperience() {
                 margin_min: response.evaluation.margin_min,
               },
               evaluation: response.evaluation,
+              alertSummary: response.alert_summary ?? item.alertSummary,
+              rescueUrl: response.rescue_url ?? item.rescueUrl,
               requestId: response.request_id ?? item.requestId,
               alertMessage: alertMessage(response.sns_alert_sent, response.old_status, response.new_status),
             }
@@ -224,6 +246,8 @@ export default function FogModeExperience() {
           ? {
               ...item,
               trip: { ...item.trip, active: response.active, status: response.status },
+              alertSummary: response.alert_summary ?? item.alertSummary,
+              rescueUrl: response.rescue_url ?? item.rescueUrl,
               evaluation: {
                 ...item.evaluation,
                 status: response.status,
@@ -242,6 +266,19 @@ export default function FogModeExperience() {
     setIsStopping(false);
   }
 
+  async function copyRescueLink(transfer: MonitoredTransfer) {
+    const rescuePath = transfer.rescueUrl || `/trip/${encodeURIComponent(transfer.trip.trip_id)}`;
+    const rescueLink = new URL(rescuePath, window.location.origin).toString();
+    try {
+      await navigator.clipboard.writeText(rescueLink);
+      setCopiedRescueTripId(transfer.trip.trip_id);
+      setRescueCopyErrorTripId(undefined);
+    } catch {
+      setCopiedRescueTripId(undefined);
+      setRescueCopyErrorTripId(transfer.trip.trip_id);
+    }
+  }
+
   function planAnotherJourney() {
     setActiveScreen("plan");
     setTransfers([]);
@@ -250,7 +287,7 @@ export default function FogModeExperience() {
   }
 
   return (
-    <div className="flex min-h-screen w-full min-w-0 flex-col overflow-x-hidden bg-[#f6f7f9] text-[#0b1220]">
+    <div className="flex min-h-screen w-full min-w-0 flex-col overflow-x-hidden bg-[var(--canvas)] text-[var(--text-primary)]">
       <Header compact={activeScreen === "active"} />
 
       <main id="main" className="mx-auto w-full min-w-0 max-w-6xl flex-1 px-4 pb-10 pt-6 sm:px-8 sm:pt-9">
@@ -259,7 +296,7 @@ export default function FogModeExperience() {
         ) : (
           <section className="mx-auto max-w-4xl">
             <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-              <button type="button" onClick={planAnotherJourney} className="inline-flex min-h-11 items-center gap-2 rounded-lg px-2 text-sm font-medium text-[#566176] transition hover:text-[#0b1220] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#52617a]">
+              <button type="button" onClick={planAnotherJourney} className="inline-flex min-h-11 items-center gap-2 rounded-lg px-2 text-sm font-medium text-[var(--text-secondary)] transition hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]">
                 <ArrowLeft size={16} aria-hidden="true" /> New journey
               </button>
               <div className="flex flex-wrap items-center justify-end gap-2">
@@ -273,8 +310,8 @@ export default function FogModeExperience() {
             <div className="mb-7 flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
               <div className="min-w-0">
                 <p className="eyebrow">The journey ahead</p>
-                <h1 className="mt-2 text-3xl font-semibold tracking-[-0.045em] text-[#111b2d] sm:text-[38px]">Your connections</h1>
-                <p className="mt-2 break-words text-sm text-[#687386] [overflow-wrap:anywhere]">{journeyRoute}</p>
+                <h1 className="mt-2 text-3xl font-semibold tracking-[-0.045em] text-[var(--text-primary)] sm:text-[38px]">Your connections</h1>
+                <p className="mt-2 break-words text-sm text-[var(--text-secondary)] [overflow-wrap:anywhere]">{journeyRoute}</p>
               </div>
             </div>
 
@@ -299,7 +336,7 @@ export default function FogModeExperience() {
                   </button>
                 ))}
               </div>
-              {isUpdatingProfile ? <p className="mt-2 text-xs text-[#687386]">Updating connection estimates…</p> : null}
+              {isUpdatingProfile ? <p className="mt-2 text-xs text-[var(--text-secondary)]">Updating connection estimates…</p> : null}
             </fieldset>
             <div className="space-y-4">
               {transfers.map((transfer, index) => (
@@ -307,6 +344,10 @@ export default function FogModeExperience() {
                   key={transfer.trip.trip_id}
                   transfer={transfer}
                   index={index}
+                  isCheckingLive={liveTripId === transfer.trip.trip_id}
+                  isSyncingDelay={simulatorTripId === transfer.trip.trip_id}
+                  onCheckLive={checkLiveStatus}
+                  onSyncDelay={syncWhatIfDelay}
                 />
               ))}
             </div>
@@ -316,14 +357,58 @@ export default function FogModeExperience() {
                 <span>Details &amp; Demo</span>
                 <ChevronDown size={16} className="transition group-open:rotate-180" aria-hidden="true" />
               </summary>
-              <div className="space-y-4 border-t border-[#edf0f4] px-4 py-4 sm:p-5">
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#e7eaf0] bg-white px-4 py-3" aria-live="polite">
-                  <div className="flex items-center gap-2 text-xs font-medium text-[#596579]">
-                    <span className={`size-2 rounded-full ${apiConnectivity === "online" ? "bg-emerald-500" : apiConnectivity === "offline" ? "bg-rose-500" : "animate-pulse bg-amber-400"}`} aria-hidden="true" />
+              <div className="space-y-4 border-t border-[var(--hairline)] px-4 py-4 sm:p-5">
+                <div className="space-y-3">
+                  {transfers.map((transfer) => {
+                    const summary = transfer.alertSummary;
+                    const email = summary?.alert_email_masked ?? summary?.email;
+                    const phone = summary?.alert_phone_masked ?? summary?.phone;
+                    const emailStatus = summary?.email_status ?? "not configured";
+                    const smsStatus = summary?.sms_status ?? summary?.phone_status ?? "not configured";
+                    const isCopied = copiedRescueTripId === transfer.trip.trip_id;
+                    const copyFailed = rescueCopyErrorTripId === transfer.trip.trip_id;
+
+                    return (
+                      <section key={transfer.trip.trip_id} className="rounded-xl border border-[var(--hairline)] bg-[var(--surface)] px-4 py-3">
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                          <div className="min-w-0 flex-1">
+                            <h3 className="text-xs font-semibold text-[var(--text-primary)]">Alert delivery · {transfer.trip.junction}</h3>
+                            {summary ? (
+                              <div className="mt-2 grid gap-2 text-[11px] text-[var(--text-secondary)] sm:grid-cols-2">
+                                <p className="min-w-0 break-words [overflow-wrap:anywhere]">
+                                  Email: {email || "Not provided"} <span className="text-[var(--text-muted)]">· {emailStatus.replace(/_/g, " ")}</span>
+                                </p>
+                                <p className="min-w-0 break-words [overflow-wrap:anywhere]">
+                                  SMS: {phone || "Not provided"} <span className="text-[var(--text-muted)]">· {smsStatus.replace(/_/g, " ")}</span>
+                                </p>
+                              </div>
+                            ) : (
+                              <p className="mt-2 text-[11px] text-[var(--text-muted)]">Alert delivery details were not returned.</p>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => void copyRescueLink(transfer)}
+                            className="secondary-button min-h-11 shrink-0"
+                          >
+                            {isCopied ? <Check size={15} aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />}
+                            {isCopied ? "Copied rescue link" : "Copy rescue link"}
+                          </button>
+                        </div>
+                        {copyFailed ? (
+                          <p role="status" className="mt-2 text-[11px] text-[var(--red)]">Could not copy the link. Check browser clipboard permissions and try again.</p>
+                        ) : null}
+                      </section>
+                    );
+                  })}
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--hairline)] bg-[var(--surface)] px-4 py-3" aria-live="polite">
+                  <div className="flex items-center gap-2 text-xs font-medium text-[var(--text-secondary)]">
+                    <span className={`size-2 rounded-full ${apiConnectivity === "online" ? "bg-[var(--green)]" : apiConnectivity === "offline" ? "bg-[var(--red)]" : "animate-pulse bg-[var(--amber)]"}`} aria-hidden="true" />
                     <span>{apiConnectivity === "online" ? "AWS reachable" : apiConnectivity === "offline" ? "AWS unavailable" : "Checking AWS"}</span>
                     <span className="tabular-nums">ap-south-1 · {apiLatency === undefined ? "—" : `${apiLatency} ms`}</span>
                   </div>
-                  <p className="max-w-full break-all text-[10px] text-[#7d8798]">
+                  <p className="max-w-full break-all text-[10px] text-[var(--text-muted)]">
                     Request ID: <span className="font-mono">{latestRequestId ?? "Not returned by API"}</span>
                   </p>
                 </div>
@@ -342,7 +427,7 @@ export default function FogModeExperience() {
                   <SimulatorPanel transfers={transfers} isApplying={simulatorTripId !== undefined} onApply={applySimulatedDelay} />
                 ) : null}
                 {transfers.length > 0 ? <FeedbackPanel transfers={transfers} /> : null}
-                <p className="text-[10px] leading-5 text-[#8992a0]">
+                <p className="text-[10px] leading-5 text-[var(--text-muted)]">
                   Curated winter-fog priors are planning estimates, not live official train statistics. Live checks run only when requested.
                 </p>
               </div>
@@ -351,8 +436,8 @@ export default function FogModeExperience() {
         )}
       </main>
 
-      <footer className="w-full min-w-0 border-t border-[#e5e8ed] bg-white/70">
-        <p className="mx-auto flex max-w-6xl items-start gap-2 px-4 py-4 text-xs leading-5 text-[#7d8798] sm:px-8">
+      <footer className="w-full min-w-0 border-t border-[var(--hairline)] bg-[var(--surface)]">
+        <p className="mx-auto flex max-w-6xl items-start gap-2 px-4 py-4 text-xs leading-5 text-[var(--text-muted)] sm:px-8">
           <ArrowRight className="mt-0.5 shrink-0" size={13} aria-hidden="true" />
           Fog Mode is a planning aid. Always confirm live details with official Indian Railways and NTES sources.
         </p>
