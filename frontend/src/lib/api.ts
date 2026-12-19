@@ -13,6 +13,35 @@ export interface Trip {
   active?: boolean;
   status?: TripEvaluation["status"];
   margin_min?: number;
+  corridor?: string;
+  remaining_distance_km?: number;
+}
+
+export type TravelerProfile = "solo" | "heavy_luggage" | "family_elderly";
+
+export interface HistoricalComparison {
+  matched_bucket_ids: string[];
+  match_basis: string;
+  remaining_distance_km?: number | null;
+  historical_expected_delay_mins: number;
+  remaining_distance_pace_delta: number;
+  p50_arrival_delta_min: number;
+  p85_arrival_delta_min: number;
+  p90_arrival_delta_min: number;
+  sample_count: number;
+  on_time_probability: number;
+  comparison_summary: string;
+  source: string;
+}
+
+export interface PlatformHistory {
+  station_code: string;
+  nsg_tier: string;
+  luggage_or_family: boolean;
+  p50_crossing_min: number;
+  p85_crossing_min: number;
+  sample_count: number;
+  source: string;
 }
 
 export interface TripEvaluation {
@@ -31,6 +60,20 @@ export interface TripEvaluation {
   confidence?: "High" | "Moderate" | "Low";
   crowd_samples?: number;
   external_avg_delay_min?: number | null;
+  effective_buffer: number;
+  effective_buffer_breakdown: {
+    scheduled_transfer_min: number;
+    arrival_delay_min: number;
+    stale_uncertainty_min: number;
+    platform_crossing_min: number;
+  };
+  historical_comparison: HistoricalComparison;
+  platform_history: PlatformHistory;
+  historical_platform_cross_mins: { p50: number; p85: number };
+  historical_expected_delay_mins: number;
+  remaining_distance_pace_delta: number;
+  on_time_probability: number;
+  comparison_summary: string;
 }
 
 export interface CreateTripInput {
@@ -40,7 +83,9 @@ export interface CreateTripInput {
   leg2_train: string;
   leg1_arr: string;
   leg2_dep: string;
-  traveler_profile: string;
+  traveler_profile: TravelerProfile;
+  corridor?: string;
+  remaining_distance_km?: number;
 }
 
 export interface CreateTripResponse {
@@ -48,6 +93,9 @@ export interface CreateTripResponse {
   trip: Trip;
   evaluation: TripEvaluation;
   sns_alert_sent: boolean;
+  historical_comparison: HistoricalComparison;
+  platform_history: PlatformHistory;
+  request_id?: string;
 }
 
 export interface TripStatusResponse {
@@ -56,12 +104,16 @@ export interface TripStatusResponse {
   evaluation: TripEvaluation;
   data_source?: string;
   sns_alert_sent?: boolean;
+  historical_comparison: HistoricalComparison;
+  platform_history: PlatformHistory;
+  request_id?: string;
 }
 
 export interface SimulateDelayInput {
   trip_id: string;
   leg1_delay_min: number;
   last_ping_age_min: number;
+  traveler_profile?: TravelerProfile;
 }
 
 export interface SimulateDelayResponse {
@@ -70,12 +122,16 @@ export interface SimulateDelayResponse {
   new_status: TripEvaluation["status"];
   sns_alert_sent: boolean;
   evaluation: TripEvaluation;
+  historical_comparison: HistoricalComparison;
+  platform_history: PlatformHistory;
+  request_id?: string;
 }
 
 export interface StopTripResponse {
   trip_id: string;
   status: "STOPPED";
   active: boolean;
+  request_id?: string;
 }
 
 export interface FeedbackInput {

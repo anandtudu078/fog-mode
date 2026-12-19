@@ -99,6 +99,30 @@ export default function TransferPass({ transfer, index, isCheckingLive, onCheckL
           </div>
         </div>
 
+        <div className="mt-4 rounded-xl border border-[#edf0f4] bg-white px-3.5 py-3">
+          <p className="text-[9px] font-semibold uppercase tracking-[0.15em] text-[#8a94a3]">Historical winter-fog comparison</p>
+          <p className="mt-1 break-words text-[11px] leading-5 text-[#657084] [overflow-wrap:anywhere]">
+            {evaluation.comparison_summary}
+          </p>
+          <div className="mt-3 grid gap-2 text-[11px] text-[#657084] sm:grid-cols-2">
+            <p className="tabular-nums">
+              Arrival delta · p50 {evaluation.historical_comparison.p50_arrival_delta_min} min · p85 {evaluation.historical_comparison.p85_arrival_delta_min} min · p90 {evaluation.historical_comparison.p90_arrival_delta_min} min
+            </p>
+            <p className="tabular-nums">
+              On-time chance estimate · {evaluation.on_time_probability}%
+            </p>
+            <p className="tabular-nums">
+              Platform crossing · p50 {evaluation.platform_history.p50_crossing_min} min · p85 {evaluation.platform_history.p85_crossing_min} min
+            </p>
+            <p className="tabular-nums">
+              Buffer · {evaluation.effective_buffer} min total ({evaluation.effective_buffer_breakdown.arrival_delay_min} delay + {evaluation.effective_buffer_breakdown.stale_uncertainty_min} stale + {evaluation.effective_buffer_breakdown.platform_crossing_min} crossing)
+            </p>
+          </div>
+          <p className="mt-2 text-[10px] leading-5 text-[#8992a0]">
+            Curated planning prior · {evaluation.historical_comparison.sample_count} prior weight · no live NTES/IRCTC scraping.
+          </p>
+        </div>
+
         <div className="mt-4 grid gap-2.5 rounded-xl border border-[#edf0f4] px-3.5 py-3 sm:grid-cols-2">
           <div className="flex min-w-0 items-start gap-2 text-[11px] leading-5 text-[#657084]">
             <Clock3 size={14} className="mt-0.5 shrink-0 text-[#8792a2]" aria-hidden="true" />

@@ -4,6 +4,7 @@ export interface MonitoredTransfer {
   trip: Trip;
   evaluation: TripEvaluation;
   dataSource?: string;
+  requestId?: string;
   alertMessage: string;
   liveError?: string;
 }

@@ -1,7 +1,8 @@
 "use client";
 
-import { ArrowLeft, ArrowRight, LoaderCircle, ShieldCheck } from "lucide-react";
+import { ArrowLeft, ArrowRight, ChevronDown, LoaderCircle } from "lucide-react";
 import { useEffect, useState } from "react";
+import CommuterStatus from "@/components/CommuterStatus";
 import FeedbackPanel from "@/components/FeedbackPanel";
 import Header from "@/components/Header";
 import type { ApiConnectivity } from "@/components/Header";
@@ -16,7 +17,7 @@ import {
   simulateTripDelay,
   stopTrip,
 } from "@/lib/api";
-import type { SimulateDelayResponse } from "@/lib/api";
+import type { SimulateDelayResponse, TravelerProfile } from "@/lib/api";
 import { getAlertMessage, isTripActive } from "@/lib/journey";
 import type { MonitoredTransfer } from "@/lib/journey";
 
@@ -33,6 +34,8 @@ export default function FogModeExperience() {
   const [transfers, setTransfers] = useState<MonitoredTransfer[]>([]);
   const [isStarting, setIsStarting] = useState(false);
   const [isStopping, setIsStopping] = useState(false);
+  const [isUpdatingProfile, setIsUpdatingProfile] = useState(false);
+  const [travelerProfile, setTravelerProfile] = useState<TravelerProfile>("solo");
   const [liveTripId, setLiveTripId] = useState<string>();
   const [simulatorTripId, setSimulatorTripId] = useState<string>();
   const [apiConnectivity, setApiConnectivity] = useState<ApiConnectivity>("checking");
@@ -40,6 +43,7 @@ export default function FogModeExperience() {
   const [pageError, setPageError] = useState("");
   const [journeyRoute, setJourneyRoute] = useState("");
   const activeCount = transfers.filter(({ trip }) => isTripActive(trip)).length;
+  const latestRequestId = [...transfers].reverse().find(({ requestId }) => requestId)?.requestId;
 
   useEffect(() => {
     let isMounted = true;
@@ -63,6 +67,7 @@ export default function FogModeExperience() {
     }
 
     setIsStarting(true);
+    setTravelerProfile(plan.travelerProfile);
     const createdTransfers: MonitoredTransfer[] = [];
     try {
       for (let index = 0; index < plan.legs.length - 1; index += 1) {
@@ -81,6 +86,7 @@ export default function FogModeExperience() {
           trip: created.trip,
           evaluation: created.evaluation,
           dataSource: "dynamodb_stored",
+          requestId: created.request_id,
           alertMessage: alertMessage(created.sns_alert_sent, "NEW", created.evaluation.status),
         });
       }
@@ -115,6 +121,7 @@ export default function FogModeExperience() {
           trip: response.trip,
           evaluation: response.evaluation,
           dataSource: response.data_source,
+          requestId: response.request_id ?? transfer.requestId,
           alertMessage: alertMessage(
             response.sns_alert_sent ?? false,
             transfer.evaluation.status,
@@ -157,6 +164,7 @@ export default function FogModeExperience() {
             margin_min: response.evaluation.margin_min,
           },
           evaluation: response.evaluation,
+          requestId: response.request_id ?? transfer.requestId,
           alertMessage: alertMessage(response.sns_alert_sent, response.old_status, response.new_status),
         };
       }));
@@ -164,6 +172,43 @@ export default function FogModeExperience() {
     } finally {
       setSimulatorTripId(undefined);
     }
+  }
+
+  async function changeTravelerProfile(profile: TravelerProfile) {
+    if (profile === travelerProfile || activeCount === 0) return;
+    setTravelerProfile(profile);
+    setIsUpdatingProfile(true);
+    setPageError("");
+    const errors: string[] = [];
+    for (const transfer of transfers.filter(({ trip }) => isTripActive(trip))) {
+      try {
+        const response = await simulateTripDelay({
+          trip_id: transfer.trip.trip_id,
+          leg1_delay_min: transfer.trip.leg1_delay_min,
+          last_ping_age_min: transfer.trip.last_ping_age_min,
+          traveler_profile: profile,
+        });
+        setTransfers((current) => current.map((item) => item.trip.trip_id === transfer.trip.trip_id
+          ? {
+              ...item,
+              trip: {
+                ...item.trip,
+                traveler_profile: profile,
+                status: response.new_status,
+                margin_min: response.evaluation.margin_min,
+              },
+              evaluation: response.evaluation,
+              requestId: response.request_id ?? item.requestId,
+              alertMessage: alertMessage(response.sns_alert_sent, response.old_status, response.new_status),
+            }
+          : item,
+        ));
+      } catch (error) {
+        errors.push(`${transfer.trip.junction}: ${readableError(error)}`);
+      }
+    }
+    if (errors.length > 0) setPageError(`Some traveler settings could not be updated. ${errors.join(" · ")}`);
+    setIsUpdatingProfile(false);
   }
 
   async function stopMonitoring() {
@@ -178,6 +223,7 @@ export default function FogModeExperience() {
               ...item,
               trip: { ...item.trip, active: response.active, status: response.status },
               evaluation: { ...item.evaluation, status: response.status },
+              requestId: response.request_id ?? item.requestId,
             }
           : item,
         ));
@@ -198,7 +244,7 @@ export default function FogModeExperience() {
 
   return (
     <div className="flex min-h-screen w-full min-w-0 flex-col overflow-x-hidden bg-[#f6f7f9] text-[#0b1220]">
-      <Header connectivity={apiConnectivity} latencyMs={apiLatency} />
+      <Header compact={activeScreen === "active"} />
 
       <main id="main" className="mx-auto w-full min-w-0 max-w-6xl flex-1 px-4 pb-10 pt-6 sm:px-8 sm:pt-9">
         {activeScreen === "plan" ? (
@@ -210,13 +256,9 @@ export default function FogModeExperience() {
                 <ArrowLeft size={16} aria-hidden="true" /> New journey
               </button>
               <div className="flex flex-wrap items-center justify-end gap-2">
-                <span className="inline-flex min-h-11 items-center gap-2 rounded-full border border-[#e5e8ed] bg-white px-3 text-[10px] font-medium text-[#687386] sm:text-xs" aria-live="polite">
-                  <span className={`size-2 rounded-full ${apiConnectivity === "online" ? "bg-emerald-500" : apiConnectivity === "offline" ? "bg-rose-500" : "animate-pulse bg-amber-400"}`} aria-hidden="true" />
-                  ap-south-1 · {apiLatency === undefined ? "—" : `${apiLatency} ms`}
-                </span>
-                <button type="button" onClick={stopMonitoring} disabled={isStopping || activeCount === 0} className="secondary-button">
+                <button type="button" onClick={stopMonitoring} disabled={isStopping || activeCount === 0} className="secondary-button min-h-11">
                   {isStopping ? <LoaderCircle size={15} className="animate-spin" aria-hidden="true" /> : null}
-                  Stop Monitoring
+                  Stop monitoring
                 </button>
               </div>
             </div>
@@ -227,39 +269,77 @@ export default function FogModeExperience() {
                 <h1 className="mt-2 text-3xl font-semibold tracking-[-0.045em] text-[#111b2d] sm:text-[38px]">Your connections</h1>
                 <p className="mt-2 break-words text-sm text-[#687386] [overflow-wrap:anywhere]">{journeyRoute}</p>
               </div>
-              <span className="inline-flex w-fit items-center gap-2 rounded-full border border-[#e5e8ed] bg-white px-3.5 py-2 text-xs font-medium text-[#596579]">
-                <span className={`size-2 rounded-full ${activeCount > 0 ? "animate-pulse bg-emerald-500" : "bg-[#9aa2af]"}`} aria-hidden="true" />
-                {activeCount > 0 ? `Monitoring ${activeCount} of ${transfers.length} transfers` : "Monitoring stopped"}
-              </span>
             </div>
 
             {pageError ? <p role="alert" className="error-banner mb-4">{pageError}</p> : null}
+            <fieldset className="mb-5">
+              <legend className="field-label">Traveling as</legend>
+              <div className="mt-2 grid grid-cols-3 gap-2" role="group" aria-label="Traveler profile">
+                {([
+                  ["solo", "Solo"],
+                  ["heavy_luggage", "Luggage"],
+                  ["family_elderly", "Family"],
+                ] as const).map(([profile, label]) => (
+                  <button
+                    key={profile}
+                    type="button"
+                    aria-pressed={travelerProfile === profile}
+                    disabled={isUpdatingProfile || activeCount === 0}
+                    onClick={() => changeTravelerProfile(profile)}
+                    className="segmented-choice min-h-11 min-w-0"
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              {isUpdatingProfile ? <p className="mt-2 text-xs text-[#687386]">Updating connection estimates…</p> : null}
+            </fieldset>
             <div className="space-y-4">
               {transfers.map((transfer, index) => (
-                <TransferPass
+                <CommuterStatus
                   key={transfer.trip.trip_id}
                   transfer={transfer}
                   index={index}
-                  isCheckingLive={liveTripId === transfer.trip.trip_id}
-                  onCheckLive={checkLiveStatus}
                 />
               ))}
             </div>
 
-            {activeCount > 0 ? (
-              <div className="mt-5 space-y-3">
-                <SimulatorPanel transfers={transfers} isApplying={simulatorTripId !== undefined} onApply={applySimulatedDelay} />
-                <FeedbackPanel transfers={transfers} />
+            <details className="drawer-card group mt-5">
+              <summary className="drawer-summary min-h-12">
+                <span>Details &amp; Demo</span>
+                <ChevronDown size={16} className="transition group-open:rotate-180" aria-hidden="true" />
+              </summary>
+              <div className="space-y-4 border-t border-[#edf0f4] px-4 py-4 sm:p-5">
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#e7eaf0] bg-white px-4 py-3" aria-live="polite">
+                  <div className="flex items-center gap-2 text-xs font-medium text-[#596579]">
+                    <span className={`size-2 rounded-full ${apiConnectivity === "online" ? "bg-emerald-500" : apiConnectivity === "offline" ? "bg-rose-500" : "animate-pulse bg-amber-400"}`} aria-hidden="true" />
+                    <span>{apiConnectivity === "online" ? "AWS reachable" : apiConnectivity === "offline" ? "AWS unavailable" : "Checking AWS"}</span>
+                    <span className="tabular-nums">ap-south-1 · {apiLatency === undefined ? "—" : `${apiLatency} ms`}</span>
+                  </div>
+                  <p className="max-w-full break-all text-[10px] text-[#7d8798]">
+                    Request ID: <span className="font-mono">{latestRequestId ?? "Not returned by API"}</span>
+                  </p>
+                </div>
+                <div className="space-y-3">
+                  {transfers.map((transfer, index) => (
+                    <TransferPass
+                      key={transfer.trip.trip_id}
+                      transfer={transfer}
+                      index={index}
+                      isCheckingLive={liveTripId === transfer.trip.trip_id}
+                      onCheckLive={checkLiveStatus}
+                    />
+                  ))}
+                </div>
+                {activeCount > 0 ? (
+                  <SimulatorPanel transfers={transfers} isApplying={simulatorTripId !== undefined} onApply={applySimulatedDelay} />
+                ) : null}
+                {transfers.length > 0 ? <FeedbackPanel transfers={transfers} /> : null}
+                <p className="text-[10px] leading-5 text-[#8992a0]">
+                  Curated winter-fog priors are planning estimates, not live official train statistics. Live checks run only when requested.
+                </p>
               </div>
-            ) : transfers.length > 0 ? (
-              <div className="mt-5">
-                <FeedbackPanel transfers={transfers} />
-              </div>
-            ) : null}
-            <p className="mt-6 flex items-start gap-2 text-xs leading-5 text-[#7d8798]">
-              <ShieldCheck className="mt-0.5 shrink-0" size={14} aria-hidden="true" />
-              Live checks happen only when you ask for them. Fog Mode is not affiliated with Indian Railways.
-            </p>
+            </details>
           </section>
         )}
       </main>
