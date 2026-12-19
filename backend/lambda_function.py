@@ -1,12 +1,17 @@
 ﻿import json
+import http.client
 import os
 import time
 import uuid
+import urllib.error
+import urllib.parse
+import urllib.request
 from decimal import Decimal
 import boto3
 
 TABLE_NAME = os.environ["TABLE_NAME"]
 SNS_TOPIC_ARN = os.environ["SNS_TOPIC_ARN"]
+RAIL_API_KEY = os.environ.get("RAIL_API_KEY", "").strip()
 
 dynamodb = boto3.resource("dynamodb")
 table = dynamodb.Table(TABLE_NAME)
@@ -171,6 +176,52 @@ def maybe_send_sns_alert(trip_id, old_status, new_status, trip, eval_result):
     return True
 
 
+def fetch_railradar_delay(train_number):
+    """Fetch a train's current delay only for an explicitly requested live check."""
+    if not RAIL_API_KEY:
+        return None, "missing_key"
+
+    try:
+        url = (
+            "https://api.railradar.in/v1/trains/"
+            f"{urllib.parse.quote(str(train_number), safe='')}/live"
+        )
+        request = urllib.request.Request(
+            url,
+            headers={"Authorization": f"Bearer {RAIL_API_KEY}"},
+            method="GET",
+        )
+        with urllib.request.urlopen(request, timeout=6) as result:
+            payload = json.loads(result.read().decode("utf-8"))
+    except (
+        urllib.error.URLError,
+        TimeoutError,
+        OSError,
+        json.JSONDecodeError,
+        UnicodeError,
+        http.client.HTTPException,
+        ValueError,
+    ):
+        return None, "fallback_stored"
+
+    if not isinstance(payload, dict):
+        return None, "fallback_stored"
+
+    delays = [payload.get("delayMinutes"), payload.get("delay_minutes")]
+    location = payload.get("currentLocation")
+    if isinstance(location, dict):
+        delays.append(location.get("delayMinutes"))
+
+    for delay in delays:
+        if isinstance(delay, bool) or delay is None:
+            continue
+        try:
+            return int(delay), "railradar_live"
+        except (TypeError, ValueError, OverflowError):
+            continue
+    return None, "fallback_stored"
+
+
 def handle_create_trip(body):
     now = int(time.time())
     trip_id = str(body.get("trip_id") or uuid.uuid4())
@@ -216,11 +267,47 @@ def handle_get_status(query_params):
     if not trip:
         return response(404, {"error": f"Trip {trip_id} not found."})
 
-    eval_result = evaluate_trip(trip)
+    data_source = "dynamodb_stored"
+    alert_sent = False
+    if (query_params or {}).get("live") == "1":
+        live_delay, data_source = fetch_railradar_delay(trip["leg1_train"])
+        if live_delay is not None:
+            old_status = str(trip.get("status", "GREEN"))
+            trip["leg1_delay_min"] = live_delay
+            trip["last_ping_age_min"] = 0
+            eval_result = evaluate_trip(trip)
+            new_status = eval_result["status"]
+            trip["status"] = new_status
+            trip["margin_min"] = eval_result["margin_min"]
+
+            table.update_item(
+                Key={"trip_id": trip_id},
+                UpdateExpression=(
+                    "SET leg1_delay_min = :d, last_ping_age_min = :p, "
+                    "#s = :s, margin_min = :m"
+                ),
+                ExpressionAttributeNames={"#s": "status"},
+                ExpressionAttributeValues={
+                    ":d": live_delay,
+                    ":p": 0,
+                    ":s": new_status,
+                    ":m": eval_result["margin_min"],
+                },
+            )
+            alert_sent = maybe_send_sns_alert(
+                trip_id, old_status, new_status, trip, eval_result
+            )
+        else:
+            eval_result = evaluate_trip(trip)
+    else:
+        eval_result = evaluate_trip(trip)
+
     return response(200, {
         "trip_id": trip_id,
         "trip": trip,
         "evaluation": eval_result,
+        "data_source": data_source,
+        "sns_alert_sent": alert_sent,
     })
 
 
