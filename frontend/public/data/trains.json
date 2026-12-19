@@ -1,0 +1,20 @@
+[
+  { "number": "12301", "name": "Howrah Rajdhani", "source": "HWH", "destination": "NDLS" },
+  { "number": "12302", "name": "Howrah Rajdhani", "source": "NDLS", "destination": "HWH" },
+  { "number": "12951", "name": "Mumbai Rajdhani", "source": "MMCT", "destination": "NDLS" },
+  { "number": "12952", "name": "Mumbai Rajdhani", "source": "NDLS", "destination": "MMCT" },
+  { "number": "12001", "name": "Bhopal Shatabdi", "source": "BPL", "destination": "NDLS" },
+  { "number": "12002", "name": "Bhopal Shatabdi", "source": "NDLS", "destination": "BPL" },
+  { "number": "12559", "name": "Shiv Ganga Express", "source": "BSB", "destination": "NDLS" },
+  { "number": "12560", "name": "Shiv Ganga Express", "source": "NDLS", "destination": "BSB" },
+  { "number": "12309", "name": "Rajendra Nagar Rajdhani", "source": "RJPB", "destination": "NDLS" },
+  { "number": "12310", "name": "Rajendra Nagar Rajdhani", "source": "NDLS", "destination": "RJPB" },
+  { "number": "12313", "name": "Sealdah Rajdhani", "source": "SDAH", "destination": "NDLS" },
+  { "number": "12314", "name": "Sealdah Rajdhani", "source": "NDLS", "destination": "SDAH" },
+  { "number": "12801", "name": "Purushottam Express", "source": "PURI", "destination": "NDLS" },
+  { "number": "12802", "name": "Purushottam Express", "source": "NDLS", "destination": "PURI" },
+  { "number": "12259", "name": "Sealdah Duronto Express", "source": "SDAH", "destination": "NDLS" },
+  { "number": "12260", "name": "Sealdah Duronto Express", "source": "NDLS", "destination": "SDAH" },
+  { "number": "12627", "name": "Karnataka Express", "source": "SBC", "destination": "NDLS" },
+  { "number": "12628", "name": "Karnataka Express", "source": "NDLS", "destination": "SBC" }
+]

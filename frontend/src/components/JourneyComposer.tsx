@@ -3,8 +3,10 @@
 import { ArrowRight, ChevronDown, LoaderCircle, Luggage, Plus, RotateCcw, Sparkles, Sun, TrainFront, UserRound, UsersRound, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import SuggestInput from "@/components/SuggestInput";
-import { STATION_SUGGESTIONS, TRAIN_SUGGESTIONS } from "@/data/routes";
+import StationAutocomplete from "@/components/StationAutocomplete";
+import TrainAutocomplete from "@/components/TrainAutocomplete";
+import { FALLBACK_AUTOCOMPLETE_DATA, loadAutocompleteData } from "@/lib/autocompleteData";
+import type { AutocompleteData } from "@/lib/autocompleteData";
 import {
   applyScheduleAutofill,
   inferArrivesDayOffset,
@@ -196,7 +198,18 @@ export default function JourneyComposer({ isStarting, error, onStart }: JourneyC
   const [isDraftLoaded, setIsDraftLoaded] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [isAlertDeliveryOpen, setIsAlertDeliveryOpen] = useState(false);
+  const [autocompleteData, setAutocompleteData] = useState<AutocompleteData>(FALLBACK_AUTOCOMPLETE_DATA);
   const canAddLeg = Boolean(legs.at(-1)?.to.trim());
+
+  useEffect(() => {
+    let isMounted = true;
+    void loadAutocompleteData().then((data) => {
+      if (isMounted) setAutocompleteData(data);
+    });
+    return () => {
+      isMounted = false;
+    };
+  }, []);
 
   useEffect(() => {
     const draft = loadJourneyDraft();
@@ -247,8 +260,10 @@ export default function JourneyComposer({ isStarting, error, onStart }: JourneyC
             }
           : leg,
       );
-      for (let legIndex = 1; legIndex < updated.length; legIndex += 1) {
-        updated[legIndex] = { ...updated[legIndex], from: updated[legIndex - 1].to };
+      if (field === "to") {
+        for (let legIndex = index + 1; legIndex < updated.length; legIndex += 1) {
+          updated[legIndex] = { ...updated[legIndex], from: updated[legIndex - 1].to };
+        }
       }
       return applySchedules(updated);
     });
@@ -277,7 +292,7 @@ export default function JourneyComposer({ isStarting, error, onStart }: JourneyC
     event.preventDefault();
     const errors: Record<string, string> = {};
     legs.forEach((leg, index) => {
-      if (index === 0 && !leg.from.trim()) errors[fieldErrorId(index, "from")] = "Enter your starting station.";
+      if (!leg.from.trim()) errors[fieldErrorId(index, "from")] = index === 0 ? "Enter your starting station." : "Enter this leg’s starting station.";
       if (!leg.to.trim()) errors[fieldErrorId(index, "to")] = "Enter a destination station.";
       if (!leg.train.trim()) errors[fieldErrorId(index, "train")] = "Enter a train name or number.";
       if (!leg.departure) errors[fieldErrorId(index, "departure")] = "Add the departure time.";
@@ -382,33 +397,32 @@ export default function JourneyComposer({ isStarting, error, onStart }: JourneyC
                 <fieldset className="leg-enter min-w-0 rounded-[1.15rem] border border-[var(--hairline)] bg-[var(--surface)] p-4 sm:p-5">
                   <legend className="px-2 text-xs font-semibold tracking-wide text-[var(--text-secondary)]">Leg {index + 1}</legend>
                   <div className="grid min-w-0 gap-4 sm:grid-cols-2">
-                    <SuggestInput
+                    <StationAutocomplete
                       id={`leg-${index + 1}-from`}
                       label="From"
                       value={leg.from}
                       onChange={(value) => updateLeg(index, "from", value)}
-                      suggestions={STATION_SUGGESTIONS}
+                      stations={autocompleteData.stations}
                       placeholder="Station name or code"
-                      readOnly={index > 0}
-                      error={index === 0 ? fieldErrors[fieldErrorId(index, "from")] : undefined}
+                      error={fieldErrors[fieldErrorId(index, "from")]}
                     />
-                    <SuggestInput
+                    <StationAutocomplete
                       id={`leg-${index + 1}-to`}
                       label={index === 0 ? "Destination / junction" : "Destination"}
                       value={leg.to}
                       onChange={(value) => updateLeg(index, "to", value)}
-                      suggestions={STATION_SUGGESTIONS}
+                      stations={autocompleteData.stations}
                       placeholder="Station name or code"
                       error={fieldErrors[fieldErrorId(index, "to")]}
                     />
-                    <SuggestInput
+                    <TrainAutocomplete
                       id={`leg-${index + 1}-train`}
                       label="Train name / number"
                       value={leg.train}
                       onChange={(value) => updateLeg(index, "train", value)}
-                      suggestions={TRAIN_SUGGESTIONS}
-                      placeholder="Train name or number"
-                      suggestionHint="Sample train suggestions · type any train"
+                      trains={autocompleteData.trains}
+                      origin={leg.from}
+                      destination={leg.to}
                       error={fieldErrors[fieldErrorId(index, "train")]}
                     />
                     {resolution.candidates.length > 1 && candidateSchedules.length > 0 ? (
