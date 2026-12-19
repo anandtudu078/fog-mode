@@ -224,7 +224,12 @@ export default function FogModeExperience() {
           ? {
               ...item,
               trip: { ...item.trip, active: response.active, status: response.status },
-              evaluation: { ...item.evaluation, status: response.status },
+              evaluation: {
+                ...item.evaluation,
+                status: response.status,
+                reach_probability_pct: 0,
+                action: "Monitoring ended. No live reach estimate is available.",
+              },
               requestId: response.request_id ?? item.requestId,
             }
           : item,

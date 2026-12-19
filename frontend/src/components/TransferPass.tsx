@@ -1,6 +1,7 @@
 "use client";
 
 import { Clock3, LoaderCircle, Radio, TrainFront } from "lucide-react";
+import BufferChart from "@/components/BufferChart";
 import type { MonitoredTransfer } from "@/lib/journey";
 import { isTripActive } from "@/lib/journey";
 
@@ -97,6 +98,10 @@ export default function TransferPass({ transfer, index, isCheckingLive, onCheckL
               {evaluation.walk_time_min}<span className="ml-1 text-[10px] font-medium tracking-normal text-[#7d8798]">min</span>
             </p>
           </div>
+        </div>
+
+        <div className="mt-4">
+          <BufferChart breakdown={evaluation.chart_breakdown} status={evaluation.status} />
         </div>
 
         <div className="mt-4 rounded-xl border border-[#edf0f4] bg-white px-3.5 py-3">

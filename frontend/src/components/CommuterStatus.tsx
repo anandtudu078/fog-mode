@@ -29,9 +29,21 @@ export default function CommuterStatus({ transfer, index }: CommuterStatusProps)
             {verdict.title}
           </h2>
         </div>
-        <span className={`shrink-0 rounded-full border px-3 py-1.5 text-[10px] font-bold tracking-[0.1em] ${verdict.className}`}>
-          {evaluation.status}
-        </span>
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+          <span className={`rounded-full border px-3 py-1.5 text-[10px] font-bold tracking-[0.1em] ${verdict.className}`}>
+            {evaluation.status}
+          </span>
+          <span
+            className={`rounded-full border px-3 py-1.5 text-[10px] font-semibold tabular-nums ${verdict.className}`}
+            aria-label={evaluation.status === "STOPPED"
+              ? "No live reach estimate; monitoring ended"
+              : `${evaluation.reach_probability_pct}% estimated chance of making the connection`}
+          >
+            {evaluation.status === "STOPPED"
+              ? "No live estimate"
+              : `${evaluation.reach_probability_pct}% estimate`}
+          </span>
+        </div>
       </div>
 
       <p className="mt-4 break-words text-sm leading-6 text-[#455166] [overflow-wrap:anywhere]">

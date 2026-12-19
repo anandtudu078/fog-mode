@@ -44,8 +44,19 @@ export interface PlatformHistory {
   source: string;
 }
 
+export interface ChartBreakdown {
+  layover_mins: number;
+  predicted_arrival_delay: number;
+  predicted_cross_mins: number;
+  occasion_crowd_mins: number;
+  stale_buffer_mins: number;
+  remaining_buffer: number;
+}
+
 export interface TripEvaluation {
   status: "GREEN" | "AMBER" | "RED" | "STOPPED";
+  reach_probability_pct: number;
+  chart_breakdown: ChartBreakdown;
   margin_min: number;
   walk_time_min: number;
   stale_buffer_min: number;
@@ -100,6 +111,8 @@ export interface CreateTripResponse {
   sns_alert_sent: boolean;
   historical_comparison: HistoricalComparison;
   platform_history: PlatformHistory;
+  reach_probability_pct: number;
+  chart_breakdown: ChartBreakdown;
   request_id?: string;
 }
 
@@ -111,6 +124,8 @@ export interface TripStatusResponse {
   sns_alert_sent?: boolean;
   historical_comparison: HistoricalComparison;
   platform_history: PlatformHistory;
+  reach_probability_pct: number;
+  chart_breakdown: ChartBreakdown;
   request_id?: string;
 }
 
@@ -129,6 +144,8 @@ export interface SimulateDelayResponse {
   evaluation: TripEvaluation;
   historical_comparison: HistoricalComparison;
   platform_history: PlatformHistory;
+  reach_probability_pct: number;
+  chart_breakdown: ChartBreakdown;
   request_id?: string;
 }
 
