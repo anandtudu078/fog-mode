@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, LoaderCircle, RefreshCw } from "lucide-react";
+import { ArrowLeft, Check, Copy, LoaderCircle, RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import CommuterStatus from "@/components/CommuterStatus";
@@ -40,6 +40,18 @@ export default function SharedTripView({ tripId }: SharedTripViewProps) {
   const [isLoading, setIsLoading] = useState(true);
   const [isCheckingLive, setIsCheckingLive] = useState(false);
   const [isSyncingDelay, setIsSyncingDelay] = useState(false);
+  const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
+
+  async function copyTripLink() {
+    try {
+      const link = new URL(`/trip/${encodeURIComponent(tripId)}`, window.location.origin).toString();
+      await navigator.clipboard.writeText(link);
+      setCopyState("copied");
+      window.setTimeout(() => setCopyState("idle"), 1800);
+    } catch {
+      setCopyState("failed");
+    }
+  }
 
   async function loadStatus(live = true) {
     setError("");
@@ -110,13 +122,20 @@ export default function SharedTripView({ tripId }: SharedTripViewProps) {
             <p className="eyebrow">Shared journey status</p>
             <h1 className="mt-2 break-all text-2xl font-semibold tracking-[-0.04em] text-[var(--text-primary)] [overflow-wrap:anywhere] sm:text-3xl">Trip check</h1>
           </div>
-          {transfer ? (
-            <button type="button" onClick={() => void loadStatus()} disabled={isCheckingLive || isLoading} className="secondary-button min-h-11">
-              {isCheckingLive ? <LoaderCircle size={15} className="animate-spin" aria-hidden="true" /> : <RefreshCw size={15} aria-hidden="true" />}
-              {isCheckingLive ? "Checking…" : "Check live status"}
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={() => void copyTripLink()} className="secondary-button min-h-11">
+              {copyState === "copied" ? <Check size={15} aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />}
+              <span aria-live="polite" aria-atomic="true">{copyState === "copied" ? "Copied!" : "Copy link"}</span>
             </button>
-          ) : null}
+            {transfer ? (
+              <button type="button" onClick={() => void loadStatus()} disabled={isCheckingLive || isLoading} className="secondary-button min-h-11">
+                {isCheckingLive ? <LoaderCircle size={15} className="animate-spin" aria-hidden="true" /> : <RefreshCw size={15} aria-hidden="true" />}
+                {isCheckingLive ? "Checking…" : "Check live status"}
+              </button>
+            ) : null}
+          </div>
         </div>
+        {copyState === "failed" ? <p role="status" className="mb-4 text-xs text-[var(--text-secondary)]">Could not copy the link. You can copy it from the address bar.</p> : null}
         {isLoading && !transfer ? (
           <div role="status" className="surface-card flex min-h-32 items-center justify-center gap-3 p-6 text-sm text-[var(--text-secondary)]">
             <LoaderCircle size={18} className="animate-spin" aria-hidden="true" /> Loading trip status…

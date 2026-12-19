@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, LoaderCircle, Luggage, Plus, RotateCcw, Sun, TrainFront, UserRound, UsersRound, X } from "lucide-react";
+import { ArrowRight, ChevronDown, LoaderCircle, Luggage, Plus, RotateCcw, Sparkles, Sun, TrainFront, UserRound, UsersRound, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import SuggestInput from "@/components/SuggestInput";
@@ -56,6 +56,30 @@ const travelerOptions = [
   { value: "heavy_luggage", label: "Luggage", icon: Luggage },
   { value: "family_elderly", label: "Family", icon: UsersRound },
 ] as const;
+
+type JourneyField = "from" | "to" | "train" | "departure" | "arrival";
+
+function fieldErrorId(index: number, field: JourneyField): string {
+  return `leg-${index}-${field}-error`;
+}
+
+function isValidAlertEmail(value: string): boolean {
+  const email = value.trim();
+  return email.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+}
+
+function isValidAlertPhone(value: string): boolean {
+  const phone = value.trim();
+  if (!phone) return true;
+  if (/[^\d+().\-\s]/.test(phone) || (phone.match(/\+/g) ?? []).length > 1) return false;
+  if (phone.includes("+") && !phone.startsWith("+")) return false;
+
+  const digits = phone.replace(/\D/g, "");
+  if (digits.length === 10 && "6789".includes(digits[0])) return true;
+  if (digits.length === 11 && digits.startsWith("0") && "6789".includes(digits[1])) return true;
+  if (digits.length === 12 && digits.startsWith("91") && "6789".includes(digits[2])) return true;
+  return phone.startsWith("+") && digits.length >= 8 && digits.length <= 15 && digits[0] !== "0";
+}
 
 const JOURNEY_DRAFT_STORAGE_KEY = "fog_mode_journey_draft_v1";
 
@@ -170,6 +194,8 @@ export default function JourneyComposer({ isStarting, error, onStart }: JourneyC
   const [alertEmail, setAlertEmail] = useState("");
   const [alertPhone, setAlertPhone] = useState("");
   const [isDraftLoaded, setIsDraftLoaded] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [isAlertDeliveryOpen, setIsAlertDeliveryOpen] = useState(false);
   const canAddLeg = Boolean(legs.at(-1)?.to.trim());
 
   useEffect(() => {
@@ -199,6 +225,13 @@ export default function JourneyComposer({ isStarting, error, onStart }: JourneyC
   }
 
   function updateLeg(index: number, field: "from" | "to" | "train" | "departure" | "arrival", value: string) {
+    setFieldErrors((current) => {
+      const key = fieldErrorId(index, field);
+      if (!current[key]) return current;
+      const updated = { ...current };
+      delete updated[key];
+      return updated;
+    });
     setLegs((current) => {
       const updated = current.map((leg, legIndex) =>
         legIndex === index
@@ -222,6 +255,7 @@ export default function JourneyComposer({ isStarting, error, onStart }: JourneyC
   }
 
   function chooseSchedule(index: number, schedule: TrainSchedule) {
+    setFieldErrors({});
     setLegs((current) => {
       if (index > 0 && normalizeStation(current[index].from) !== normalizeStation(schedule.from)) return current;
       const updated = current.map((leg, legIndex) => legIndex === index
@@ -241,6 +275,22 @@ export default function JourneyComposer({ isStarting, error, onStart }: JourneyC
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const errors: Record<string, string> = {};
+    legs.forEach((leg, index) => {
+      if (index === 0 && !leg.from.trim()) errors[fieldErrorId(index, "from")] = "Enter your starting station.";
+      if (!leg.to.trim()) errors[fieldErrorId(index, "to")] = "Enter a destination station.";
+      if (!leg.train.trim()) errors[fieldErrorId(index, "train")] = "Enter a train name or number.";
+      if (!leg.departure) errors[fieldErrorId(index, "departure")] = "Add the departure time.";
+      else if (!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(leg.departure)) errors[fieldErrorId(index, "departure")] = "Enter a valid departure time.";
+      if (!leg.arrival) errors[fieldErrorId(index, "arrival")] = "Add the arrival time.";
+      else if (!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(leg.arrival)) errors[fieldErrorId(index, "arrival")] = "Enter a valid arrival time.";
+    });
+    if (alertEmail.trim() && !isValidAlertEmail(alertEmail)) errors["alert-email-error"] = "Enter a valid email address.";
+    if (alertPhone.trim() && !isValidAlertPhone(alertPhone)) errors["alert-phone-error"] = "Enter a valid phone number, including its country code if needed.";
+    setFieldErrors(errors);
+    if (errors["alert-email-error"] || errors["alert-phone-error"]) setIsAlertDeliveryOpen(true);
+    if (Object.keys(errors).length > 0) return;
+
     const normalizedEmail = alertEmail.trim().toLowerCase();
     const trimmedPhone = alertPhone.trim();
     saveJourneyDraft({ legs, travelerProfile, nsgTier, alertEmail, alertPhone });
@@ -253,12 +303,22 @@ export default function JourneyComposer({ isStarting, error, onStart }: JourneyC
     });
   }
 
+  function handleTrySampleRoute() {
+    const sampleLegs: JourneyLeg[] = [
+      { ...emptyLeg(), from: "Howrah Junction (HWH)", to: "New Delhi (NDLS)", train: "12301" },
+      { ...emptyLeg(), from: "New Delhi (NDLS)", to: "Rajendra Nagar Terminal (RJPB)", train: "12310" },
+    ];
+    setLegs(applySchedules(sampleLegs));
+    setFieldErrors({});
+  }
+
   function handleClearForm() {
     setLegs([emptyLeg()]);
     setTravelerProfile("solo");
     setNsgTier("NSG-1");
     setAlertEmail("");
     setAlertPhone("");
+    setFieldErrors({});
     clearJourneyDraft();
   }
 
@@ -285,24 +345,29 @@ export default function JourneyComposer({ isStarting, error, onStart }: JourneyC
         </div>
       </div>
 
-      <form onSubmit={handleSubmit} className="surface-card min-w-0 p-4 sm:p-7">
-        <div className="mb-5 flex items-center justify-between gap-3 border-b border-[var(--hairline)] pb-5 sm:mb-6">
+      <form noValidate onSubmit={handleSubmit} className="surface-card min-w-0 p-4 sm:p-7">
+        <div className="mb-5 flex flex-col gap-3 border-b border-[var(--hairline)] pb-5 sm:mb-6 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[var(--text-muted)]">Your route</p>
             <h2 className="mt-1 text-[17px] font-semibold tracking-[-0.025em] text-[var(--text-primary)]">We Build Your Train Journey</h2>
           </div>
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex w-full shrink-0 flex-wrap items-center gap-2 sm:w-auto sm:justify-end">
+            <button
+              type="button"
+              onClick={handleTrySampleRoute}
+              disabled={isStarting}
+              className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-lg border border-[var(--hairline)] bg-[var(--surface)] px-3 text-xs font-medium text-[var(--text-secondary)] transition hover:border-[var(--primary)] hover:text-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] disabled:cursor-not-allowed disabled:opacity-50 sm:flex-none"
+            >
+              <Sparkles size={14} aria-hidden="true" /> Try sample fog route
+            </button>
             <button
               type="button"
               onClick={handleClearForm}
               disabled={isStarting}
               className="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-[var(--text-muted)] transition hover:bg-[var(--subtle)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] disabled:cursor-not-allowed disabled:opacity-50"
             >
-              <RotateCcw size={14} aria-hidden="true" /> Reset
+              <RotateCcw size={14} aria-hidden="true" /> Clear form
             </button>
-            <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-xl bg-[var(--subtle)] text-[var(--text-secondary)]">
-              <TrainFront size={19} aria-hidden="true" />
-            </span>
           </div>
         </div>
 
@@ -313,93 +378,117 @@ export default function JourneyComposer({ isStarting, error, onStart }: JourneyC
               index === 0 || normalizeStation(leg.from) === normalizeStation(schedule.from),
             );
             return (
-            <fieldset key={index} className="leg-enter min-w-0 rounded-[1.15rem] border border-[var(--hairline)] bg-[var(--surface)] p-4 sm:p-5">
-              <legend className="px-2 text-xs font-semibold tracking-wide text-[var(--text-secondary)]">Leg {index + 1}</legend>
-              <div className="grid min-w-0 gap-4 sm:grid-cols-2">
-                <SuggestInput
-                  id={`leg-${index + 1}-from`}
-                  label="From"
-                  value={leg.from}
-                  onChange={(value) => updateLeg(index, "from", value)}
-                  suggestions={STATION_SUGGESTIONS}
-                  placeholder="Station name or code"
-                  readOnly={index > 0}
-                />
-                <SuggestInput
-                  id={`leg-${index + 1}-to`}
-                  label={index === 0 ? "Destination / junction" : "Destination"}
-                  value={leg.to}
-                  onChange={(value) => updateLeg(index, "to", value)}
-                  suggestions={STATION_SUGGESTIONS}
-                  placeholder="Station name or code"
-                />
-                <SuggestInput
-                  id={`leg-${index + 1}-train`}
-                  label="Train name / number"
-                  value={leg.train}
-                  onChange={(value) => updateLeg(index, "train", value)}
-                  suggestions={TRAIN_SUGGESTIONS}
-                  placeholder="Train name or number"
-                  suggestionHint="Sample train suggestions · type any train"
-                />
-                {resolution.candidates.length > 1 && candidateSchedules.length > 0 ? (
-                  <div className="sm:col-span-2" aria-label={`Choose a direction for leg ${index + 1}`}>
-                    <p className="text-[11px] font-medium text-[var(--text-secondary)]">Choose the matching direction</p>
-                    <div className="mt-2 flex flex-wrap gap-2">
-                      {candidateSchedules.map((schedule) => (
-                        <button
-                          key={`${schedule.trainNumber}-${schedule.from}-${schedule.to}`}
-                          type="button"
-                          onClick={() => chooseSchedule(index, schedule)}
-                          className="min-h-11 rounded-full border border-[var(--hairline)] bg-[var(--subtle)] px-3 text-left text-[11px] font-medium text-[var(--text-secondary)] transition hover:border-[var(--text-muted)] hover:bg-[var(--surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
-                        >
-                          {schedule.trainNumber} · {schedule.from} → {schedule.to} · {schedule.departs}–{schedule.arrives}{schedule.arrivesDayOffset ? " +1d" : ""}
-                        </button>
-                      ))}
+              <div key={index} className="min-w-0">
+                <fieldset className="leg-enter min-w-0 rounded-[1.15rem] border border-[var(--hairline)] bg-[var(--surface)] p-4 sm:p-5">
+                  <legend className="px-2 text-xs font-semibold tracking-wide text-[var(--text-secondary)]">Leg {index + 1}</legend>
+                  <div className="grid min-w-0 gap-4 sm:grid-cols-2">
+                    <SuggestInput
+                      id={`leg-${index + 1}-from`}
+                      label="From"
+                      value={leg.from}
+                      onChange={(value) => updateLeg(index, "from", value)}
+                      suggestions={STATION_SUGGESTIONS}
+                      placeholder="Station name or code"
+                      readOnly={index > 0}
+                      error={index === 0 ? fieldErrors[fieldErrorId(index, "from")] : undefined}
+                    />
+                    <SuggestInput
+                      id={`leg-${index + 1}-to`}
+                      label={index === 0 ? "Destination / junction" : "Destination"}
+                      value={leg.to}
+                      onChange={(value) => updateLeg(index, "to", value)}
+                      suggestions={STATION_SUGGESTIONS}
+                      placeholder="Station name or code"
+                      error={fieldErrors[fieldErrorId(index, "to")]}
+                    />
+                    <SuggestInput
+                      id={`leg-${index + 1}-train`}
+                      label="Train name / number"
+                      value={leg.train}
+                      onChange={(value) => updateLeg(index, "train", value)}
+                      suggestions={TRAIN_SUGGESTIONS}
+                      placeholder="Train name or number"
+                      suggestionHint="Sample train suggestions · type any train"
+                      error={fieldErrors[fieldErrorId(index, "train")]}
+                    />
+                    {resolution.candidates.length > 1 && candidateSchedules.length > 0 ? (
+                      <div className="sm:col-span-2" aria-label={`Choose a direction for leg ${index + 1}`}>
+                        <p className="text-[11px] font-medium text-[var(--text-secondary)]">Choose the matching direction</p>
+                        <div className="mt-2 flex flex-wrap gap-2">
+                          {candidateSchedules.map((schedule) => (
+                            <button
+                              key={`${schedule.trainNumber}-${schedule.from}-${schedule.to}`}
+                              type="button"
+                              onClick={() => chooseSchedule(index, schedule)}
+                              className="min-h-11 rounded-full border border-[var(--hairline)] bg-[var(--subtle)] px-3 text-left text-[11px] font-medium text-[var(--text-secondary)] transition hover:border-[var(--text-muted)] hover:bg-[var(--surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+                            >
+                              {schedule.trainNumber} · {schedule.from} → {schedule.to} · {schedule.departs}–{schedule.arrives}{schedule.arrivesDayOffset ? " +1d" : ""}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    ) : null}
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <label className="min-w-0">
+                        <span className="field-label">Departs</span>
+                        <input
+                          required
+                          type="time"
+                          id={`leg-${index}-departure`}
+                          aria-label={`Leg ${index + 1} departure time`}
+                          aria-required="true"
+                          aria-invalid={Boolean(fieldErrors[fieldErrorId(index, "departure")])}
+                          aria-describedby={fieldErrors[fieldErrorId(index, "departure")] ? fieldErrorId(index, "departure") : undefined}
+                          value={leg.departure}
+                          onChange={(event) => updateLeg(index, "departure", event.target.value)}
+                          className="field-input tabular-nums"
+                        />
+                        {fieldErrors[fieldErrorId(index, "departure")] ? <span id={fieldErrorId(index, "departure")} role="alert" className="mt-1 block text-[11px] text-[var(--red)]">{fieldErrors[fieldErrorId(index, "departure")]}</span> : null}
+                      </label>
+                      <label className="min-w-0">
+                        <span className="field-label">Arrives</span>
+                        <input
+                          required
+                          type="time"
+                          id={`leg-${index}-arrival`}
+                          aria-label={`Leg ${index + 1} arrival time`}
+                          aria-required="true"
+                          aria-invalid={Boolean(fieldErrors[fieldErrorId(index, "arrival")])}
+                          aria-describedby={fieldErrors[fieldErrorId(index, "arrival")] ? fieldErrorId(index, "arrival") : undefined}
+                          value={leg.arrival}
+                          onChange={(event) => updateLeg(index, "arrival", event.target.value)}
+                          className="field-input tabular-nums"
+                        />
+                        {fieldErrors[fieldErrorId(index, "arrival")] ? <span id={fieldErrorId(index, "arrival")} role="alert" className="mt-1 block text-[11px] text-[var(--red)]">{fieldErrors[fieldErrorId(index, "arrival")]}</span> : null}
+                      </label>
                     </div>
+                    {resolution.schedule ? (
+                      <p className="sm:col-span-2 text-[10px] text-[var(--text-muted)]">
+                        Auto-filled (editable) · sample timetable{leg.arrivesDayOffset ? " · arrives next day" : ""}
+                      </p>
+                    ) : null}
+                  </div>
+                  {index > 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLegs((current) => current.slice(0, -1));
+                        setFieldErrors({});
+                      }}
+                      className="mt-3 inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-[var(--text-muted)] transition hover:bg-[var(--subtle)] hover:text-[var(--red)]"
+                      aria-label={`Remove leg ${index + 1}`}
+                    >
+                      <X size={14} aria-hidden="true" /> Remove last leg
+                    </button>
+                  ) : null}
+                </fieldset>
+                {index < legs.length - 1 ? (
+                  <div aria-hidden="true" className="flex min-h-11 items-center gap-3 px-5 py-1 text-[11px] font-medium text-[var(--text-muted)]">
+                    <span className="h-5 border-l border-dashed border-[var(--text-muted)]" />
+                    <span className="rounded-full border border-dashed border-[var(--hairline)] bg-[var(--subtle)] px-3 py-1.5">Change trains · {leg.to || "connection station"}</span>
                   </div>
                 ) : null}
-                <div className="grid grid-cols-2 gap-3">
-                  <label className="min-w-0">
-                    <span className="field-label">Departs</span>
-                    <input
-                      required
-                      type="time"
-                      aria-label={`Leg ${index + 1} departure time`}
-                      value={leg.departure}
-                      onChange={(event) => updateLeg(index, "departure", event.target.value)}
-                      className="field-input tabular-nums"
-                    />
-                  </label>
-                  <label className="min-w-0">
-                    <span className="field-label">Arrives</span>
-                    <input
-                      required
-                      type="time"
-                      aria-label={`Leg ${index + 1} arrival time`}
-                      value={leg.arrival}
-                      onChange={(event) => updateLeg(index, "arrival", event.target.value)}
-                      className="field-input tabular-nums"
-                    />
-                  </label>
-                </div>
-                {resolution.schedule ? (
-                  <p className="sm:col-span-2 text-[10px] text-[var(--text-muted)]">
-                    Auto-filled (editable) · sample timetable{leg.arrivesDayOffset ? " · arrives next day" : ""}
-                  </p>
-                ) : null}
               </div>
-              {index > 0 ? (
-                <button
-                  type="button"
-                  onClick={() => setLegs((current) => current.slice(0, -1))}
-                  className="mt-3 inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-[var(--text-muted)] transition hover:bg-[var(--subtle)] hover:text-[var(--red)]"
-                  aria-label={`Remove leg ${index + 1}`}
-                >
-                  <X size={14} aria-hidden="true" /> Remove last leg
-                </button>
-              ) : null}
-            </fieldset>
             );
           })}
         </div>
@@ -426,38 +515,61 @@ export default function JourneyComposer({ isStarting, error, onStart }: JourneyC
           />
         </div>
 
-        <section className="mt-5 rounded-xl border border-[var(--hairline)] bg-[var(--subtle)] p-4 sm:p-5" aria-labelledby="alert-delivery-heading">
-          <div>
-            <h3 id="alert-delivery-heading" className="text-sm font-semibold text-[var(--text-primary)]">Alert delivery (optional)</h3>
-            <p className="mt-1 text-[11px] leading-5 text-[var(--text-secondary)]">
+        <details
+          className="group mt-5 overflow-hidden rounded-xl border border-[var(--hairline)] bg-[var(--surface)]"
+          open={isAlertDeliveryOpen}
+          onToggle={(event) => setIsAlertDeliveryOpen(event.currentTarget.open)}
+        >
+          <summary className="drawer-summary min-h-12 cursor-pointer px-4 py-3 text-xs">
+            <span>Alert delivery (optional)</span>
+            <span className="flex items-center gap-2 text-[11px] font-normal text-[var(--text-muted)]">
+              Email or mobile alerts <ChevronDown size={15} className="transition group-open:rotate-180" aria-hidden="true" />
+            </span>
+          </summary>
+          <div className="border-t border-[var(--hairline)] bg-[var(--subtle)]/60 p-4 sm:p-5">
+            <p className="text-[11px] leading-5 text-[var(--text-secondary)]">
               Optional: 1-tap SNS email confirmation for AMBER/RED changes. India +91 SMS stays deferred pending TRAI DLT setup; you can also share the /trip/&lt;id&gt; link.
             </p>
+            <div className="mt-3 grid gap-3 sm:grid-cols-2">
+              <label className="min-w-0">
+                <span className="field-label">Alert email</span>
+                <input
+                  id="alert-email"
+                  type="email"
+                  autoComplete="email"
+                  placeholder="you@example.com"
+                  value={alertEmail}
+                  aria-invalid={Boolean(fieldErrors["alert-email-error"])}
+                  aria-describedby={fieldErrors["alert-email-error"] ? "alert-email-error" : undefined}
+                  onChange={(event) => {
+                    setAlertEmail(event.target.value);
+                    setFieldErrors((current) => ({ ...current, "alert-email-error": "" }));
+                  }}
+                  className="field-input min-h-11"
+                />
+                {fieldErrors["alert-email-error"] ? <span id="alert-email-error" role="alert" className="mt-1 block text-[11px] text-[var(--red)]">{fieldErrors["alert-email-error"]}</span> : null}
+              </label>
+              <label className="min-w-0">
+                <span className="field-label">Mobile number (SMS)</span>
+                <input
+                  id="alert-phone"
+                  type="tel"
+                  autoComplete="tel"
+                  placeholder="+9198XXXXXXXX"
+                  value={alertPhone}
+                  aria-invalid={Boolean(fieldErrors["alert-phone-error"])}
+                  aria-describedby={fieldErrors["alert-phone-error"] ? "alert-phone-error" : undefined}
+                  onChange={(event) => {
+                    setAlertPhone(event.target.value);
+                    setFieldErrors((current) => ({ ...current, "alert-phone-error": "" }));
+                  }}
+                  className="field-input min-h-11"
+                />
+                {fieldErrors["alert-phone-error"] ? <span id="alert-phone-error" role="alert" className="mt-1 block text-[11px] text-[var(--red)]">{fieldErrors["alert-phone-error"]}</span> : null}
+              </label>
+            </div>
           </div>
-          <div className="mt-3 grid gap-3 sm:grid-cols-2">
-            <label className="min-w-0">
-              <span className="field-label">Alert email</span>
-              <input
-                type="email"
-                autoComplete="email"
-                placeholder="you@example.com"
-                value={alertEmail}
-                onChange={(event) => setAlertEmail(event.target.value)}
-                className="field-input min-h-11"
-              />
-            </label>
-            <label className="min-w-0">
-              <span className="field-label">Mobile number (SMS)</span>
-              <input
-                type="tel"
-                autoComplete="tel"
-                placeholder="+9198XXXXXXXX"
-                value={alertPhone}
-                onChange={(event) => setAlertPhone(event.target.value)}
-                className="field-input min-h-11"
-              />
-            </label>
-          </div>
-        </section>
+        </details>
 
         <details className="group mt-5 rounded-xl border border-[var(--hairline)]">
           <summary className="drawer-summary min-h-12 cursor-pointer px-4 py-3 text-xs">
@@ -485,9 +597,9 @@ export default function JourneyComposer({ isStarting, error, onStart }: JourneyC
           <p className="max-w-sm text-xs leading-5 text-[var(--text-muted)]">
             Sample station and train suggestions · type any station or train.
           </p>
-          <button type="submit" disabled={isStarting || legs.length < 2} className="primary-button w-full sm:w-auto">
+          <button type="submit" disabled={isStarting || legs.length < 2} aria-busy={isStarting} className="primary-button min-h-11 w-full sm:w-auto">
             {isStarting ? <LoaderCircle className="animate-spin" size={17} aria-hidden="true" /> : null}
-            {isStarting ? "Starting monitoring…" : "Start Monitoring"}
+            {isStarting ? "Starting monitor..." : "Start Monitoring"}
             {!isStarting ? <ArrowRight size={16} aria-hidden="true" /> : null}
           </button>
         </div>

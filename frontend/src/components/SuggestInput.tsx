@@ -14,6 +14,7 @@ interface SuggestInputProps {
   suggestionHint?: string;
   readOnly?: boolean;
   required?: boolean;
+  error?: string;
 }
 
 export default function SuggestInput({
@@ -26,6 +27,7 @@ export default function SuggestInput({
   suggestionHint = "Sample suggestions · type any station",
   readOnly = false,
   required = true,
+  error,
 }: SuggestInputProps) {
   const generatedId = useId();
   const inputId = id ?? generatedId;
@@ -78,8 +80,9 @@ export default function SuggestInput({
         aria-controls={listId}
         aria-activedescendant={activeIndex >= 0 ? `${listId}-${activeIndex}` : undefined}
         aria-required={required}
+        aria-invalid={Boolean(error)}
+        aria-describedby={error ? `${inputId}-error` : undefined}
         autoComplete="off"
-        required={required}
         readOnly={readOnly}
         value={value}
         placeholder={placeholder}
@@ -93,6 +96,7 @@ export default function SuggestInput({
         onKeyDown={handleKeyDown}
         className="field-input"
       />
+      {error ? <p id={`${inputId}-error`} role="alert" className="mt-1 text-[11px] text-[var(--red)]">{error}</p> : null}
       {isOpen && matches.length > 0 ? (
         <ul
           id={listId}
