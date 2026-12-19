@@ -139,6 +139,7 @@ export interface CreateTripResponse {
   trip: Trip;
   evaluation: TripEvaluation;
   sns_alert_sent: boolean;
+  email_confirmation_sent: boolean;
   alert_summary?: AlertSummary;
   rescue_url?: string;
   historical_comparison: HistoricalComparison;

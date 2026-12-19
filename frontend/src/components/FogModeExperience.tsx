@@ -6,7 +6,7 @@ import CommuterStatus from "@/components/CommuterStatus";
 import FeedbackPanel from "@/components/FeedbackPanel";
 import Header from "@/components/Header";
 import type { ApiConnectivity } from "@/components/Header";
-import JourneyComposer from "@/components/JourneyComposer";
+import JourneyComposer, { saveJourneyDraft } from "@/components/JourneyComposer";
 import type { JourneyPlan } from "@/components/JourneyComposer";
 import SimulatorPanel from "@/components/SimulatorPanel";
 import TransferPass from "@/components/TransferPass";
@@ -92,6 +92,7 @@ export default function FogModeExperience() {
           trip: created.trip,
           evaluation: created.evaluation,
           alertSummary: created.alert_summary,
+          emailConfirmationSent: created.email_confirmation_sent,
           rescueUrl: created.rescue_url,
           dataSource: "dynamodb_stored",
           requestId: created.request_id,
@@ -100,11 +101,13 @@ export default function FogModeExperience() {
       }
       setTransfers(createdTransfers);
       setJourneyRoute(`${plan.legs[0].from} → ${plan.legs.at(-1)?.to ?? ""}`);
+      saveJourneyDraft(plan);
       setActiveScreen("active");
     } catch (error) {
       setTransfers(createdTransfers);
       if (createdTransfers.length > 0) {
         setJourneyRoute(`${plan.legs[0].from} → ${plan.legs.at(-1)?.to ?? ""}`);
+        saveJourneyDraft(plan);
         setActiveScreen("active");
         setPageError(`Monitoring started for ${createdTransfers.length} connection(s), but another could not be created: ${readableError(error)}`);
       } else {
@@ -336,6 +339,11 @@ export default function FogModeExperience() {
             </div>
 
             {pageError ? <p role="alert" className="error-banner mb-4">{pageError}</p> : null}
+            {transfers.some(({ emailConfirmationSent }) => emailConfirmationSent) ? (
+              <p role="status" className="mb-4 rounded-xl border border-[var(--hairline)] bg-[var(--surface)] px-4 py-3 text-sm leading-6 text-[var(--text-secondary)]">
+                Check your inbox and click &apos;Confirm subscription&apos; from AWS Notifications to activate AMBER/RED email alerts for this trip.
+              </p>
+            ) : null}
             <fieldset className="mb-5">
               <legend className="field-label">Traveling as</legend>
               <div className="mt-2 grid grid-cols-3 gap-2" role="group" aria-label="Traveler profile">

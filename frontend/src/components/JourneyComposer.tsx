@@ -1,7 +1,7 @@
 "use client";
 
-import { ArrowRight, LoaderCircle, Luggage, Plus, Sun, TrainFront, UserRound, UsersRound, X } from "lucide-react";
-import { useState } from "react";
+import { ArrowRight, LoaderCircle, Luggage, Plus, RotateCcw, Sun, TrainFront, UserRound, UsersRound, X } from "lucide-react";
+import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import SuggestInput from "@/components/SuggestInput";
 import { STATION_SUGGESTIONS, TRAIN_SUGGESTIONS } from "@/data/routes";
@@ -57,6 +57,80 @@ const travelerOptions = [
   { value: "family_elderly", label: "Family", icon: UsersRound },
 ] as const;
 
+const JOURNEY_DRAFT_STORAGE_KEY = "fog_mode_journey_draft_v1";
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isJourneyLeg(value: unknown): value is JourneyLeg {
+  return isRecord(value)
+    && typeof value.from === "string"
+    && typeof value.to === "string"
+    && typeof value.train === "string"
+    && typeof value.departure === "string"
+    && typeof value.arrival === "string"
+    && (value.arrivesDayOffset === 0 || value.arrivesDayOffset === 1)
+    && typeof value.dirtyDeparts === "boolean"
+    && typeof value.dirtyArrives === "boolean"
+    && typeof value.lastAutofillKey === "string";
+}
+
+function isJourneyDraft(value: unknown): value is JourneyPlan {
+  return isRecord(value)
+    && Array.isArray(value.legs)
+    && value.legs.length > 0
+    && value.legs.every(isJourneyLeg)
+    && (value.travelerProfile === "solo" || value.travelerProfile === "heavy_luggage" || value.travelerProfile === "family_elderly")
+    && (value.nsgTier === "NSG-1" || value.nsgTier === "NSG-2" || value.nsgTier === "NSG-3" || value.nsgTier === "NSG-4+")
+    && (value.alertEmail === undefined || typeof value.alertEmail === "string")
+    && (value.alertPhone === undefined || typeof value.alertPhone === "string");
+}
+
+export function saveJourneyDraft(draft: JourneyPlan): void {
+  if (typeof window === "undefined") return;
+
+  try {
+    const isBlank = draft.legs.length === 1
+      && Object.values(draft.legs[0]).every((value) => value === "" || value === false || value === 0)
+      && draft.travelerProfile === "solo"
+      && draft.nsgTier === "NSG-1"
+      && !draft.alertEmail
+      && !draft.alertPhone;
+    if (isBlank) {
+      window.sessionStorage.removeItem(JOURNEY_DRAFT_STORAGE_KEY);
+      return;
+    }
+
+    window.sessionStorage.setItem(JOURNEY_DRAFT_STORAGE_KEY, JSON.stringify(draft));
+  } catch {
+    // Session storage can be unavailable in restricted browser contexts.
+  }
+}
+
+function loadJourneyDraft(): JourneyPlan | null {
+  if (typeof window === "undefined") return null;
+
+  try {
+    const storedDraft = window.sessionStorage.getItem(JOURNEY_DRAFT_STORAGE_KEY);
+    if (!storedDraft) return null;
+    const parsedDraft: unknown = JSON.parse(storedDraft);
+    return isJourneyDraft(parsedDraft) ? parsedDraft : null;
+  } catch {
+    return null;
+  }
+}
+
+function clearJourneyDraft(): void {
+  if (typeof window === "undefined") return;
+
+  try {
+    window.sessionStorage.removeItem(JOURNEY_DRAFT_STORAGE_KEY);
+  } catch {
+    // Session storage can be unavailable in restricted browser contexts.
+  }
+}
+
 function SegmentedChoices<T extends string>({
   label,
   value,
@@ -95,7 +169,27 @@ export default function JourneyComposer({ isStarting, error, onStart }: JourneyC
   const [nsgTier, setNsgTier] = useState<JourneyPlan["nsgTier"]>("NSG-1");
   const [alertEmail, setAlertEmail] = useState("");
   const [alertPhone, setAlertPhone] = useState("");
+  const [isDraftLoaded, setIsDraftLoaded] = useState(false);
   const canAddLeg = Boolean(legs.at(-1)?.to.trim());
+
+  useEffect(() => {
+    const draft = loadJourneyDraft();
+    if (draft) {
+      // Hydrate only after mount to keep the server and initial client render consistent.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setLegs(draft.legs);
+      setTravelerProfile(draft.travelerProfile);
+      setNsgTier(draft.nsgTier);
+      setAlertEmail(draft.alertEmail ?? "");
+      setAlertPhone(draft.alertPhone ?? "");
+    }
+    setIsDraftLoaded(true);
+  }, []);
+
+  useEffect(() => {
+    if (!isDraftLoaded) return;
+    saveJourneyDraft({ legs, travelerProfile, nsgTier, alertEmail, alertPhone });
+  }, [legs, travelerProfile, nsgTier, alertEmail, alertPhone, isDraftLoaded]);
 
   function applySchedules(nextLegs: JourneyLeg[]): JourneyLeg[] {
     return nextLegs.map((leg) => {
@@ -149,6 +243,7 @@ export default function JourneyComposer({ isStarting, error, onStart }: JourneyC
     event.preventDefault();
     const normalizedEmail = alertEmail.trim().toLowerCase();
     const trimmedPhone = alertPhone.trim();
+    saveJourneyDraft({ legs, travelerProfile, nsgTier, alertEmail, alertPhone });
     onStart({
       legs,
       travelerProfile,
@@ -156,6 +251,15 @@ export default function JourneyComposer({ isStarting, error, onStart }: JourneyC
       ...(normalizedEmail ? { alertEmail: normalizedEmail } : {}),
       ...(trimmedPhone ? { alertPhone: trimmedPhone } : {}),
     });
+  }
+
+  function handleClearForm() {
+    setLegs([emptyLeg()]);
+    setTravelerProfile("solo");
+    setNsgTier("NSG-1");
+    setAlertEmail("");
+    setAlertPhone("");
+    clearJourneyDraft();
   }
 
   return (
@@ -187,9 +291,19 @@ export default function JourneyComposer({ isStarting, error, onStart }: JourneyC
             <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[var(--text-muted)]">Your route</p>
             <h2 className="mt-1 text-[17px] font-semibold tracking-[-0.025em] text-[var(--text-primary)]">We Build Your Train Journey</h2>
           </div>
-          <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-xl bg-[var(--subtle)] text-[var(--text-secondary)]">
-            <TrainFront size={19} aria-hidden="true" />
-          </span>
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={handleClearForm}
+              disabled={isStarting}
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-[var(--text-muted)] transition hover:bg-[var(--subtle)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <RotateCcw size={14} aria-hidden="true" /> Reset
+            </button>
+            <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-xl bg-[var(--subtle)] text-[var(--text-secondary)]">
+              <TrainFront size={19} aria-hidden="true" />
+            </span>
+          </div>
         </div>
 
         <div className="space-y-4">

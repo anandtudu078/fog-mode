@@ -7,9 +7,6 @@ class FakeSNS:
         self.publish_calls = []
         self.subscribe_calls = []
 
-    def list_subscriptions_by_topic(self, **_kwargs):
-        return {"Subscriptions": self.subscriptions}
-
     def subscribe(self, **params):
         self.subscribe_calls.append(params)
         return {"SubscriptionArn": "PendingConfirmation"}
@@ -64,26 +61,32 @@ def test_email_subscription_and_topic_dispatch(monkeypatch):
     assert result["email_subscription_status"] == "pending_confirmation"
     assert result["sns_alert_sent"] is True
     assert sns.subscribe_calls[0]["Endpoint"] == "traveler@example.com"
+    assert sns.subscribe_calls[0]["Attributes"] == {
+        "FilterPolicy": '{"trip_id": ["trip-1"]}',
+        "FilterPolicyScope": "MessageAttributes",
+    }
     assert sns.publish_calls[0]["TopicArn"].endswith(":fog")
+    assert sns.publish_calls[0]["MessageAttributes"] == {
+        "trip_id": {"DataType": "String", "StringValue": "trip-1"}
+    }
     assert "Traveler@Example.com" not in sns.publish_calls[0]["Message"]
 
 
-def test_existing_email_subscription_is_reused(monkeypatch):
-    sns = FakeSNS(
-        [
-            {
-                "Protocol": "email",
-                "Endpoint": "traveler@example.com",
-                "SubscriptionArn": "arn:aws:sns:ap-south-1:123:fog:sub",
-            }
-        ]
-    )
+def test_email_subscription_failure_is_logged_and_nonfatal(monkeypatch, caplog):
+    class FailedSNS(FakeSNS):
+        def subscribe(self, **params):
+            self.subscribe_calls.append(params)
+            raise RuntimeError("temporary SNS failure")
+
+    sns = FailedSNS()
     monkeypatch.setattr(alerts, "_sns", sns)
     monkeypatch.setattr(alerts, "SNS_TOPIC_ARN", "arn:aws:sns:ap-south-1:123:fog")
     monkeypatch.delenv("SNS_TOPIC_ARN", raising=False)
 
-    assert alerts.ensure_email_subscription("Traveler@Example.com") == "subscribed"
-    assert sns.subscribe_calls == []
+    assert alerts.ensure_email_subscription("Traveler@Example.com", "trip-2") == "failed"
+    assert "trip-2" in caplog.text
+    assert "Traveler@Example.com" not in caplog.text
+    assert len(sns.subscribe_calls) == 1
 
 
 def test_sms_is_deferred_when_feature_flag_is_disabled(monkeypatch):
@@ -129,6 +132,7 @@ def test_indian_sms_uses_transactional_and_configured_dlt_attributes(monkeypatch
     call = sns.publish_calls[0]
     assert call["PhoneNumber"] == "+919876543210"
     attributes = call["MessageAttributes"]
+    assert attributes["trip_id"]["StringValue"] == "trip-3"
     assert attributes["AWS.SNS.SMS.SMSType"]["StringValue"] == "Transactional"
     assert attributes["AWS.MM.SMS.EntityId"]["StringValue"] == "entity"
     assert attributes["AWS.MM.SMS.TemplateId"]["StringValue"] == "template"

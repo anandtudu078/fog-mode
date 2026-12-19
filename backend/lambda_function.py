@@ -78,7 +78,7 @@ def _optional_nonnegative_number(value: Any) -> Decimal | None:
 def _contact_fields(
     body: dict[str, Any],
 ) -> tuple[str | None, str | None, str | None]:
-    email_value = body.get("alert_email")
+    email_value = body.get("alert_email", "")
     phone_value = body.get("alert_phone")
     email = normalize_email(email_value) if email_value is not None else None
     phone = normalize_phone_e164(phone_value) if phone_value is not None else None
@@ -151,6 +151,11 @@ def handle_create_trip(body: dict[str, Any]) -> dict[str, Any]:
     now = int(time.time())
     trip_id = str(body.get("trip_id") or uuid.uuid4())
     sms_enabled = _sms_enabled()
+    email_subscription_status = (
+        ensure_email_subscription(alert_email, trip_id)
+        if alert_email
+        else "not_configured"
+    )
     trip = {
         "trip_id": trip_id,
         "junction": str(body.get("junction", "NDLS")),
@@ -173,11 +178,7 @@ def handle_create_trip(body: dict[str, Any]) -> dict[str, Any]:
         else "deferred_dlt_or_sandbox"
         if alert_phone
         else "not_configured",
-        "alert_email_subscription_status": (
-            ensure_email_subscription(alert_email)
-            if alert_email
-            else "not_configured"
-        ),
+        "alert_email_subscription_status": email_subscription_status,
     }
     if alert_email:
         trip["alert_email"] = alert_email
@@ -205,6 +206,8 @@ def handle_create_trip(body: dict[str, Any]) -> dict[str, Any]:
             "trip": _public_trip(trip),
             "evaluation": eval_result,
             "sns_alert_sent": alert_sent,
+            "email_confirmation_sent": email_subscription_status
+            in {"pending_confirmation", "subscribed"},
             "alert_summary": _alert_summary(trip),
             "rescue_url": _rescue_url(trip_id),
             **_historical_fields(eval_result),

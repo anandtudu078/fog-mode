@@ -1,9 +1,12 @@
+import json
+import logging
 import os
 import re
 from typing import Any, Mapping
 
 
 SNS_TOPIC_ARN = os.environ.get("SNS_TOPIC_ARN")
+logger = logging.getLogger(__name__)
 _sns = None
 
 
@@ -72,8 +75,8 @@ def mask_phone(value: Any) -> str | None:
     return f"+{'*' * max(4, len(digits) - 4)}{digits[-4:]}"
 
 
-def ensure_email_subscription(email: Any) -> str:
-    """Ensure the normalized email is subscribed to the configured SNS topic."""
+def ensure_email_subscription(email: Any, trip_id: str) -> str:
+    """Request a trip-filtered email subscription to the configured SNS topic."""
     normalized = normalize_email(email)
     topic_arn = _topic_arn()
     if not normalized or not topic_arn:
@@ -81,38 +84,26 @@ def ensure_email_subscription(email: Any) -> str:
 
     try:
         client = _sns_client()
-        next_token = None
-        while True:
-            params = {"TopicArn": topic_arn}
-            if next_token:
-                params["NextToken"] = next_token
-            result = client.list_subscriptions_by_topic(**params)
-            for subscription in result.get("Subscriptions", []):
-                if (
-                    str(subscription.get("Protocol", "")).lower() == "email"
-                    and str(subscription.get("Endpoint", "")).lower() == normalized
-                ):
-                    return (
-                        "pending_confirmation"
-                        if subscription.get("SubscriptionArn") == "PendingConfirmation"
-                        else "subscribed"
-                    )
-            next_token = result.get("NextToken")
-            if not next_token:
-                break
-
         result = client.subscribe(
             TopicArn=topic_arn,
             Protocol="email",
             Endpoint=normalized,
-            ReturnSubscriptionArn=True,
+            Attributes={
+                "FilterPolicy": json.dumps({"trip_id": [trip_id]}),
+                "FilterPolicyScope": "MessageAttributes",
+            },
         )
         return (
             "pending_confirmation"
             if result.get("SubscriptionArn") == "PendingConfirmation"
             else "subscribed"
         )
-    except Exception:
+    except Exception as error:
+        logger.error(
+            "SNS email subscription failed for trip_id=%s (%s)",
+            trip_id,
+            type(error).__name__,
+        )
         return "failed"
 
 
@@ -198,12 +189,19 @@ def dispatch_transition_alerts(
     client = None
 
     if email and topic_arn:
-        subscription_status = ensure_email_subscription(email)
+        subscription_status = ensure_email_subscription(email, trip_id)
         outcome["email_subscription_status"] = subscription_status
         outcome["email_status"] = "failed"
         try:
             client = client or _sns_client()
-            client.publish(TopicArn=topic_arn, Subject=subject, Message=message)
+            client.publish(
+                TopicArn=topic_arn,
+                Subject=subject,
+                Message=message,
+                MessageAttributes={
+                    "trip_id": {"DataType": "String", "StringValue": trip_id}
+                },
+            )
             outcome["email_status"] = "sent"
             outcome["sns_alert_sent"] = True
         except Exception:
@@ -216,7 +214,9 @@ def dispatch_transition_alerts(
 
     if phone and os.environ.get("ENABLE_SMS_ALERTS", "false").strip().lower() == "true":
         outcome["phone_status"] = "failed"
-        attributes: dict[str, dict[str, str]] = {}
+        attributes: dict[str, dict[str, str]] = {
+            "trip_id": {"DataType": "String", "StringValue": trip_id}
+        }
         if phone.startswith("+91"):
             attributes["AWS.SNS.SMS.SMSType"] = {
                 "DataType": "String",
@@ -238,9 +238,8 @@ def dispatch_transition_alerts(
             params: dict[str, Any] = {
                 "PhoneNumber": phone,
                 "Message": _sms_message(trip, new_state, eval_result),
+                "MessageAttributes": attributes,
             }
-            if attributes:
-                params["MessageAttributes"] = attributes
             client.publish(**params)
             outcome["phone_status"] = "sent"
             outcome["sns_alert_sent"] = True
