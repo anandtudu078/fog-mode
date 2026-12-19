@@ -19,8 +19,10 @@ import {
 import { FormEvent, useState } from "react";
 import {
   createTrip,
+  FeedbackInput,
   getTripStatus,
   simulateTripDelay,
+  submitFeedback,
   stopTrip,
   Trip,
   TripEvaluation,
@@ -73,6 +75,171 @@ function isTripActive(trip: Trip) {
 
 function readableError(error: unknown) {
   return error instanceof Error ? error.message : "Something went wrong. Please try again.";
+}
+
+function OutcomeFeedbackDrawer({
+  trip,
+  walkTimeMin,
+}: {
+  trip: Trip;
+  walkTimeMin: number;
+}) {
+  const [actualDelayMin, setActualDelayMin] = useState(
+    Math.max(0, trip.leg1_delay_min),
+  );
+  const [recoveredMin, setRecoveredMin] = useState(0);
+  const [actualWalkTimeMin, setActualWalkTimeMin] = useState(
+    Math.max(0, walkTimeMin),
+  );
+  const [crowdLevel, setCrowdLevel] = useState<FeedbackInput["crowd_level"] | "">("");
+  const [dayType, setDayType] = useState<FeedbackInput["day_type"] | "">("");
+  const [madeConnection, setMadeConnection] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [message, setMessage] = useState("");
+  const [errorMessage, setErrorMessage] = useState("");
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!crowdLevel || !dayType || !madeConnection) {
+      return;
+    }
+    setIsSubmitting(true);
+    setMessage("");
+    setErrorMessage("");
+    try {
+      await submitFeedback({
+        trip_id: trip.trip_id,
+        actual_delay_min: actualDelayMin,
+        recovered_min: recoveredMin,
+        walk_time_min: actualWalkTimeMin,
+        crowd_level: crowdLevel,
+        day_type: dayType,
+        made_connection: madeConnection === "true",
+      });
+      setMessage("Journey outcome saved. Thanks for helping improve future estimates.");
+    } catch (error) {
+      setErrorMessage(readableError(error));
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
+
+  return (
+    <details className="group mt-5 border-t border-[#edf0ed] pt-4">
+      <summary className="flex cursor-pointer list-none items-center justify-between text-sm font-medium text-[#74847b]">
+        <span>Train with journey outcome</span>
+        <ChevronDown className="transition group-open:rotate-180" size={16} />
+      </summary>
+      <form
+        onSubmit={handleSubmit}
+        className="mt-4 grid gap-3 rounded-2xl bg-[#f8faf8] p-4 sm:grid-cols-2"
+      >
+        <label className="text-[11px] font-medium text-[#76867d]">
+          Actual train delay (min)
+          <input
+            type="number"
+            min="0"
+            step="1"
+            required
+            value={actualDelayMin}
+            onChange={(event) => setActualDelayMin(Number(event.target.value))}
+            className="mt-1.5 block w-full rounded-lg border border-[#dfe7e1] bg-white px-2.5 py-2 text-sm text-[#354b3f]"
+          />
+        </label>
+        <label className="text-[11px] font-medium text-[#76867d]">
+          Delay recovered (min)
+          <input
+            type="number"
+            min="0"
+            step="1"
+            required
+            value={recoveredMin}
+            onChange={(event) => setRecoveredMin(Number(event.target.value))}
+            className="mt-1.5 block w-full rounded-lg border border-[#dfe7e1] bg-white px-2.5 py-2 text-sm text-[#354b3f]"
+          />
+        </label>
+        <label className="text-[11px] font-medium text-[#76867d]">
+          Actual station walk (min)
+          <input
+            type="number"
+            min="0"
+            step="1"
+            required
+            value={actualWalkTimeMin}
+            onChange={(event) => setActualWalkTimeMin(Number(event.target.value))}
+            className="mt-1.5 block w-full rounded-lg border border-[#dfe7e1] bg-white px-2.5 py-2 text-sm text-[#354b3f]"
+          />
+        </label>
+        <label className="text-[11px] font-medium text-[#76867d]">
+          Station crowd
+          <select
+            required
+            value={crowdLevel}
+            onChange={(event) => {
+              const value = event.target.value;
+              setCrowdLevel(
+                value === "Quiet" || value === "Busy" || value === "Packed"
+                  ? value
+                  : "",
+              );
+            }}
+            className="mt-1.5 block w-full rounded-lg border border-[#dfe7e1] bg-white px-2.5 py-2 text-sm text-[#354b3f]"
+          >
+            <option value="">Choose observed crowd</option>
+            <option value="Quiet">Quiet</option>
+            <option value="Busy">Busy</option>
+            <option value="Packed">Packed</option>
+          </select>
+        </label>
+        <label className="text-[11px] font-medium text-[#76867d]">
+          Day type
+          <select
+            required
+            value={dayType}
+            onChange={(event) => {
+              const value = event.target.value;
+              setDayType(
+                value === "weekday" || value === "weekend" || value === "holiday"
+                  ? value
+                  : "",
+              );
+            }}
+            className="mt-1.5 block w-full rounded-lg border border-[#dfe7e1] bg-white px-2.5 py-2 text-sm text-[#354b3f]"
+          >
+            <option value="">Choose day type</option>
+            <option value="weekday">Weekday</option>
+            <option value="weekend">Weekend</option>
+            <option value="holiday">Holiday</option>
+          </select>
+        </label>
+        <label className="text-[11px] font-medium text-[#76867d]">
+          Made the connection?
+          <select
+            required
+            value={madeConnection}
+            onChange={(event) => setMadeConnection(event.target.value)}
+            className="mt-1.5 block w-full rounded-lg border border-[#dfe7e1] bg-white px-2.5 py-2 text-sm text-[#354b3f]"
+          >
+            <option value="">Choose outcome</option>
+            <option value="true">Yes</option>
+            <option value="false">No</option>
+          </select>
+        </label>
+        <div className="sm:col-span-2">
+          <button
+            type="submit"
+            disabled={isSubmitting}
+            className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#e6efe9] px-3.5 py-2.5 text-xs font-semibold text-[#456851] transition hover:bg-[#dbe9df] disabled:cursor-wait disabled:opacity-60"
+          >
+            {isSubmitting ? <LoaderCircle className="animate-spin" size={14} /> : null}
+            Submit outcome
+          </button>
+          {message ? <p role="status" className="mt-2 text-xs text-[#456851]">{message}</p> : null}
+          {errorMessage ? <p role="alert" className="mt-2 text-xs text-rose-700">{errorMessage}</p> : null}
+        </div>
+      </form>
+    </details>
+  );
 }
 
 export default function Home() {
@@ -621,6 +788,27 @@ export default function Home() {
                       </div>
                     </div>
 
+                    <div className="mb-5 rounded-2xl border border-[#edf0ed] bg-[#fbfcfb] px-4 py-3">
+                      <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[#829188]">
+                        History &amp; Crowd
+                      </p>
+                      <p className="mt-1 text-xs text-[#64766c]">
+                        {evaluation.crowd_forecast ?? "No history yet"}
+                        {" · "}
+                        {evaluation.hist_samples ?? 0} delay / {evaluation.crowd_samples ?? 0} crowd samples
+                        {" · "}
+                        {evaluation.confidence ?? "Low"} confidence
+                      </p>
+                      <p className="mt-1 text-[11px] text-[#89958e]">
+                        {evaluation.hist_avg_delay_min != null
+                          ? `Learned average delay: ${evaluation.hist_avg_delay_min} min. `
+                          : evaluation.external_avg_delay_min != null
+                            ? `RailRadar average delay: ${evaluation.external_avg_delay_min} min. `
+                          : ""}
+                        {evaluation.recovery_outlook ?? "No recovery history yet"}
+                      </p>
+                    </div>
+
                     <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
                       <div className="flex items-start gap-2.5">
                         <span className="mt-0.5 rounded-lg bg-[#f0f5f1] p-1.5 text-[#6d8878]">
@@ -746,6 +934,10 @@ export default function Home() {
                         ) : null}
                       </div>
                     </details> : null}
+                    <OutcomeFeedbackDrawer
+                      trip={trip}
+                      walkTimeMin={evaluation.walk_time_min}
+                    />
                   </div>
                 </article>
               ))}

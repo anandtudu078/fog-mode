@@ -22,6 +22,13 @@ export interface TripEvaluation {
   patchy_data_note: string;
   action: string;
   ticket_rules: string[];
+  crowd_forecast?: "Quiet" | "Busy" | "Packed" | "No history yet";
+  hist_samples?: number;
+  hist_avg_delay_min?: number | null;
+  recovery_outlook?: string;
+  confidence?: "High" | "Moderate" | "Low";
+  crowd_samples?: number;
+  external_avg_delay_min?: number | null;
 }
 
 export interface CreateTripInput {
@@ -69,6 +76,21 @@ export interface StopTripResponse {
   trip_id: string;
   status: string;
   active: boolean;
+}
+
+export interface FeedbackInput {
+  trip_id: string;
+  actual_delay_min: number;
+  recovered_min: number;
+  walk_time_min: number;
+  crowd_level: "Quiet" | "Busy" | "Packed";
+  day_type: "weekday" | "weekend" | "holiday";
+  made_connection: boolean;
+}
+
+export interface FeedbackResponse {
+  trip_id: string;
+  feedback_saved: boolean;
 }
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL?.replace(/\/+$/, "");
@@ -122,6 +144,13 @@ export function stopTrip(tripId: string): Promise<StopTripResponse> {
   return request<StopTripResponse>("/stop-trip", {
     method: "POST",
     body: JSON.stringify({ trip_id: tripId }),
+  });
+}
+
+export function submitFeedback(input: FeedbackInput): Promise<FeedbackResponse> {
+  return request<FeedbackResponse>("/feedback", {
+    method: "POST",
+    body: JSON.stringify(input),
   });
 }
 
