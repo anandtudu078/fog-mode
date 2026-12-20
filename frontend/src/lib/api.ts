@@ -368,9 +368,43 @@ export function getTrainsBetween(
   date: string,
   signal?: AbortSignal,
 ): Promise<TrainsBetweenResponse> {
-  const query = new URLSearchParams({ from, to, date });
-  return request<TrainsBetweenResponse>(`/trains/between?${query.toString()}`, {
+  const fromCode = from.trim().toUpperCase();
+  const toCode = to.trim().toUpperCase();
+  if (!/^[A-Z0-9]{2,6}$/.test(fromCode) || !/^[A-Z0-9]{2,6}$/.test(toCode)) {
+    return Promise.reject(new Error("Enter valid From and Destination station codes."));
+  }
+
+  const query = new URLSearchParams({ from: fromCode, to: toCode, date });
+  return request<unknown>(`/trains/between?${query.toString()}`, {
     cache: "no-store",
     signal,
+  }).then((payload) => {
+    if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+      return { from: fromCode, to: toCode, date, trains: [], source: "stored_fallback" };
+    }
+
+    const result = payload as Partial<TrainsBetweenResponse>;
+    const responseFrom = typeof result.from === "string" ? result.from.trim().toUpperCase() : "";
+    const responseTo = typeof result.to === "string" ? result.to.trim().toUpperCase() : "";
+    const matchesRequestedRoute = responseFrom === fromCode && responseTo === toCode;
+    const trains = matchesRequestedRoute && Array.isArray(result.trains)
+      ? result.trains.filter((train): train is RailRadarTrain =>
+          Boolean(train)
+          && typeof train.train_number === "string"
+          && typeof train.train_name === "string"
+          && typeof train.status === "string",
+        )
+      : [];
+
+    return {
+      from: fromCode,
+      to: toCode,
+      date: typeof result.date === "string" ? result.date : date,
+      trains,
+      source: result.source === "railradar_live" ? "railradar_live" : "stored_fallback",
+      ...(!matchesRequestedRoute
+        ? { message: "The train service returned a different route." }
+        : typeof result.message === "string" ? { message: result.message } : {}),
+    };
   });
 }

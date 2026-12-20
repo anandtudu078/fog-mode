@@ -16,7 +16,6 @@ import {
   normalizeStation,
   resolveTrainSchedule,
 } from "@/lib/trainSchedules";
-import type { TrainSchedule } from "@/lib/trainSchedules";
 
 export interface JourneyLeg {
   from: string;
@@ -48,9 +47,6 @@ type StoredJourneyDraft = Omit<JourneyPlan, "travelerType" | "journeyDate"> & {
 
 interface TrainLookupState {
   trains: RailRadarTrain[];
-  loading: boolean;
-  message?: string | null;
-  source?: TrainsBetweenResponse["source"];
 }
 
 interface JourneyComposerProps {
@@ -338,13 +334,9 @@ export default function JourneyComposer({ isStarting, error, onStart }: JourneyC
       return [{ index, from, to, key: trainLookupKey(index, from, to, journeyDate) }];
     });
 
-    const timeoutId = window.setTimeout(() => {
-      if (requests.length === 0) {
-        setLiveTrainLookups({});
-        return;
-      }
+    if (requests.length === 0) return () => controller.abort();
 
-      setLiveTrainLookups(Object.fromEntries(requests.map(({ key }) => [key, { trains: [], loading: true }])));
+    const timeoutId = window.setTimeout(() => {
       const requestPromises = new Map<string, Promise<TrainsBetweenResponse>>();
       for (const request of requests) {
         const routeKey = `${request.from}:${request.to}:${journeyDate}`;
@@ -359,27 +351,19 @@ export default function JourneyComposer({ isStarting, error, onStart }: JourneyC
             ...current,
             [request.key]: {
               trains: result.trains,
-              loading: false,
-              message: result.message,
-              source: result.source,
             },
           }));
-        }).catch((lookupError: unknown) => {
+        }).catch(() => {
           if (controller.signal.aborted) return;
           setLiveTrainLookups((current) => ({
             ...current,
             [request.key]: {
               trains: [],
-              loading: false,
-              message: lookupError instanceof Error
-                ? lookupError.message
-                : "Live train search is unavailable.",
-              source: "stored_fallback",
             },
           }));
         });
       }
-    }, requests.length === 0 ? 0 : 250);
+    }, 250);
 
     return () => {
       window.clearTimeout(timeoutId);
@@ -453,30 +437,6 @@ export default function JourneyComposer({ isStarting, error, onStart }: JourneyC
     });
   }
 
-  function chooseSchedule(index: number, schedule: TrainSchedule) {
-    setFieldErrors({});
-    setLegs((current) => {
-      if (index > 0 && normalizeStation(current[index].from) !== normalizeStation(schedule.from)) return current;
-      const updated = current.map((leg, legIndex) => legIndex === index
-        ? {
-            ...leg,
-            train: schedule.trainNumber,
-            selectedTrainName: undefined,
-            from: index === 0 ? schedule.from : leg.from,
-            to: schedule.to,
-          }
-        : leg);
-      for (let legIndex = 1; legIndex < updated.length; legIndex += 1) {
-        updated[legIndex] = {
-          ...updated[legIndex],
-          from: updated[legIndex - 1].to,
-          selectedTrainName: undefined,
-        };
-      }
-      return applySchedules(updated);
-    });
-  }
-
   function chooseLiveTrain(index: number, train: RailRadarTrain) {
     setFieldErrors((current) => {
       const updated = { ...current };
@@ -543,11 +503,13 @@ export default function JourneyComposer({ isStarting, error, onStart }: JourneyC
       { ...emptyLeg(), from: "Howrah Junction (HWH)", to: "New Delhi (NDLS)", train: "12301" },
       { ...emptyLeg(), from: "New Delhi (NDLS)", to: "Rajendra Nagar Terminal (RJPB)", train: "12310" },
     ];
+    setLiveTrainLookups({});
     setLegs(applySchedules(sampleLegs));
     setFieldErrors({});
   }
 
   function handleClearForm() {
+    setLiveTrainLookups({});
     setLegs([emptyLeg()]);
     setJourneyDate(indiaToday());
     setTravelerProfile("solo");
@@ -645,16 +607,11 @@ export default function JourneyComposer({ isStarting, error, onStart }: JourneyC
               .filter((_, legIndex) => legIndex !== index)
               .map((otherLeg) => normalizeTrainIdentity(otherLeg.train))
               .filter(Boolean);
-            const excludedTrainSet = new Set(excludedTrainIdentities);
             const fromCode = stationCodeFor(leg.from, autocompleteData.stations);
             const toCode = stationCodeFor(leg.to, autocompleteData.stations);
             const lookup = fromCode && toCode
               ? liveTrainLookups[trainLookupKey(index, fromCode, toCode, journeyDate)]
               : undefined;
-            const candidateSchedules = resolution.candidates.filter((schedule) =>
-              (index === 0 || normalizeStation(leg.from) === normalizeStation(schedule.from))
-              && !excludedTrainSet.has(normalizeTrainIdentity(schedule.trainNumber)),
-            );
             return (
               <div key={index} className="min-w-0">
                 <fieldset className="leg-enter min-w-0 rounded-[1.15rem] border border-[var(--hairline)] bg-[var(--surface)] p-4 sm:p-5">
@@ -683,34 +640,14 @@ export default function JourneyComposer({ isStarting, error, onStart }: JourneyC
                       label="Train name / number"
                       value={leg.selectedTrainName ? `${leg.train} · ${leg.selectedTrainName}` : leg.train}
                       onChange={(value) => updateLeg(index, "train", value)}
-                      trains={autocompleteData.trains}
-                      origin={leg.from}
-                      destination={leg.to}
+                      fromCode={fromCode}
+                      toCode={toCode}
                       liveTrains={lookup?.trains}
-                      lookupLoading={lookup?.loading}
-                      lookupDate={journeyDate}
-                      lookupMessage={lookup?.message}
+                      lookupLoading={Boolean(fromCode && toCode && journeyDate && !lookup)}
                       onLiveTrainSelect={(train) => chooseLiveTrain(index, train)}
                       excludedTrainIdentities={excludedTrainIdentities}
                       error={fieldErrors[fieldErrorId(index, "train")] ?? routeErrors.get(fieldErrorId(index, "train"))}
                     />
-                    {!leg.selectedTrainName && resolution.candidates.length > 1 && candidateSchedules.length > 0 ? (
-                      <div className="sm:col-span-2" aria-label={`Choose a direction for leg ${index + 1}`}>
-                        <p className="text-[11px] font-medium text-[var(--text-secondary)]">Choose the matching direction</p>
-                        <div className="mt-2 flex flex-wrap gap-2">
-                          {candidateSchedules.map((schedule) => (
-                            <button
-                              key={`${schedule.trainNumber}-${schedule.from}-${schedule.to}`}
-                              type="button"
-                              onClick={() => chooseSchedule(index, schedule)}
-                              className="min-h-11 rounded-full border border-[var(--hairline)] bg-[var(--subtle)] px-3 text-left text-[11px] font-medium text-[var(--text-secondary)] transition hover:border-[var(--text-muted)] hover:bg-[var(--surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
-                            >
-                              {schedule.trainNumber} · {schedule.from} → {schedule.to} · {schedule.departs}–{schedule.arrives}{schedule.arrivesDayOffset ? " +1d" : ""}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    ) : null}
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       <label className="min-w-0">
                         <span className="field-label">Departs</span>
