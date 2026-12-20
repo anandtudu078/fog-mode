@@ -35,9 +35,9 @@ export interface JunctionWeather {
 export interface RailRadarTrain {
   train_number: string;
   train_name: string;
-  departs: string;
-  arrives: string;
-  live_status: string;
+  departure_time: string;
+  arrival_time: string;
+  status: string;
 }
 
 export interface TrainsBetweenResponse {

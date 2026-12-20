@@ -136,6 +136,10 @@ function trainLookupKey(index: number, from: string, to: string, date: string): 
   return `${index}:${from}:${to}:${date}`;
 }
 
+function isUsableScheduleTime(value: string): boolean {
+  return /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value) && value !== "--:--";
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -446,14 +450,18 @@ export default function JourneyComposer({ isStarting, error, onStart }: JourneyC
     });
     setLegs((current) => current.map((leg, legIndex) => {
       if (legIndex !== index) return leg;
-      const departure = !leg.dirtyDeparts && train.departs ? train.departs : leg.departure;
-      const arrival = !leg.dirtyArrives && train.arrives ? train.arrives : leg.arrival;
+      const hasDeparture = isUsableScheduleTime(train.departure_time);
+      const hasArrival = isUsableScheduleTime(train.arrival_time);
+      const departure = hasDeparture ? train.departure_time : leg.departure;
+      const arrival = hasArrival ? train.arrival_time : leg.arrival;
       return {
         ...leg,
         train: train.train_number,
         selectedTrainName: train.train_name,
         departure,
         arrival,
+        dirtyDeparts: hasDeparture ? false : leg.dirtyDeparts,
+        dirtyArrives: hasArrival ? false : leg.dirtyArrives,
         arrivesDayOffset: inferArrivesDayOffset(departure, arrival),
         lastAutofillKey: JSON.stringify(["railradar", journeyDate, train.train_number]),
       };

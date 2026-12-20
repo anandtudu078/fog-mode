@@ -78,10 +78,11 @@ export default function TrainAutocomplete({
       .map(({ train }) => ({
         value: `${train.train_number} · ${train.train_name}`,
         label: `${train.train_number} — ${train.train_name}`,
-        detail: `${train.departs || "--:--"} → ${train.arrives || "--:--"} · ${train.live_status}`,
+        detail: `${train.departure_time || "--:--"} → ${train.arrival_time || "--:--"} · ${train.status}`,
       }))
       .filter((option) => !excluded.has(normalizeTrainIdentity(option.value)));
-    const liveValues = new Set(liveOptions.map((option) => option.value));
+    if (liveTrains.length > 0) return liveOptions.slice(0, 8);
+
     const sampleOptions = trains
       .flatMap((train) => {
         const rank = trainMatchRank(train, query);
@@ -104,9 +105,9 @@ export default function TrainAutocomplete({
         label: `${train.number} — ${train.name}`,
         detail: `${train.source} → ${train.destination} · sample schedule`,
       }))
-      .filter((option) => !liveValues.has(option.value) && !excluded.has(normalizeTrainIdentity(option.value)));
+      .filter((option) => !excluded.has(normalizeTrainIdentity(option.value)));
 
-    return [...liveOptions, ...sampleOptions].slice(0, 8);
+    return sampleOptions.slice(0, 8);
   }, [destination, excludedTrainIdentities, liveTrains, origin, trains, value]);
 
   const suggestionHint = lookupLoading

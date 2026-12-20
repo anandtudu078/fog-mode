@@ -51,14 +51,61 @@ def test_trains_between_normalizes_and_caches_provider_results(monkeypatch):
         {
             "train_number": "12345",
             "train_name": "Sample Express",
-            "departs": "08:15",
-            "arrives": "13:40",
-            "live_status": "On time",
+            "departure_time": "08:15",
+            "arrival_time": "13:40",
+            "status": "On time",
         }
     ]
     assert second == first
     assert len(calls) == 1
     assert calls[0] == "https://api.railradar.in/v1/trains/between/HWH/NDLS?date=2026-12-20&live=true"
+
+
+def test_trains_between_normalizes_railradar_time_key_variants():
+    time_key_pairs = (
+        ("departureTime", "arrivalTime", "2026-12-20T08:05:00+05:30", "2026-12-20T12:45:00+05:30", "08:05", "12:45"),
+        ("from_std", "to_sta", "08:15:00", "13:40:00", "08:15", "13:40"),
+        ("std", "sta", "8:25", "14:50", "08:25", "14:50"),
+        ("scheduledDeparture", "scheduledArrival", "2026-12-20 09:35:00", "2026-12-20 15:55:00", "09:35", "15:55"),
+        ("departureTime", "arrivalTime", "8:25 PM", "12:05 AM", "20:25", "00:05"),
+    )
+
+    for departure_key, arrival_key, departure_value, arrival_value, expected_departure, expected_arrival in time_key_pairs:
+        record = {
+            "trainNumber": "12345",
+            departure_key: departure_value,
+            arrival_key: arrival_value,
+        }
+        train = rail_client._normalize_train_records({"data": {"trains": [record]}})[0]
+
+        assert train["departure_time"] == expected_departure
+        assert train["arrival_time"] == expected_arrival
+        assert train["status"] == "Status unavailable"
+
+
+def test_trains_between_uses_valid_alias_when_preferred_time_is_empty_and_nested_times():
+    trains = rail_client._normalize_train_records({
+        "data": {
+            "trains": [
+                {
+                    "trainNumber": "12345",
+                    "departureTime": "--:--",
+                    "from_std": "07:05",
+                    "to": {"sta": "2026-12-20T13:15:00+05:30"},
+                },
+                {
+                    "trainNumber": "12346",
+                    "from": {"std": "06:45:00"},
+                    "to": {"scheduledArrival": "14:20"},
+                },
+            ]
+        }
+    })
+
+    assert [(train["departure_time"], train["arrival_time"]) for train in trains] == [
+        ("07:05", "13:15"),
+        ("06:45", "14:20"),
+    ]
 
 
 def test_trains_between_rate_limit_is_cached_as_manual_fallback(monkeypatch):

@@ -55,9 +55,14 @@ def _train_records(payload: Any) -> list[dict[str, Any]]:
 
 
 def _first_value(node: dict[str, Any], keys: tuple[str, ...]) -> Any:
-    normalized_keys = {re.sub(r"[^a-z0-9]", "", key.lower()) for key in keys}
-    for key, value in node.items():
-        if re.sub(r"[^a-z0-9]", "", str(key).lower()) in normalized_keys and value is not None:
+    values_by_key = {
+        re.sub(r"[^a-z0-9]", "", str(key).lower()): value
+        for key, value in node.items()
+    }
+    normalized_keys = [re.sub(r"[^a-z0-9]", "", key.lower()) for key in keys]
+    for normalized_key in normalized_keys:
+        value = values_by_key.get(normalized_key)
+        if value is not None and (not isinstance(value, str) or value.strip()):
             return value
     return None
 
@@ -73,9 +78,37 @@ def _clock_time(value: Any) -> str:
         return ""
     hour = int(match.group(1))
     minute = int(match.group(2))
+    meridiem = re.match(r"\s*(AM|PM)\b", text[match.end():], re.IGNORECASE)
+    if meridiem:
+        if hour < 1 or hour > 12:
+            return ""
+        if meridiem.group(1).upper() == "AM":
+            hour = 0 if hour == 12 else hour
+        else:
+            hour = 12 if hour == 12 else hour + 12
     if hour > 23 or minute > 59:
         return ""
     return f"{hour:02d}:{minute:02d}"
+
+
+def _train_schedule_time(
+    details: dict[str, Any],
+    keys: tuple[str, ...],
+    nested_key: str,
+    nested_keys: tuple[str, ...],
+) -> str:
+    for key in keys:
+        parsed = _clock_time(_first_value(details, (key,)))
+        if parsed:
+            return parsed
+
+    nested = _first_value(details, (nested_key,))
+    if isinstance(nested, dict):
+        for key in nested_keys:
+            parsed = _clock_time(_first_value(nested, (key,)))
+            if parsed:
+                return parsed
+    return ""
 
 
 def _normalize_train_records(payload: Any) -> list[dict[str, str]]:
@@ -92,27 +125,33 @@ def _normalize_train_records(payload: Any) -> list[dict[str, str]]:
         number = str(train_number).strip()
         train_name_value = _first_value(details, ("trainName", "train_name", "name"))
         train_name = str(train_name_value).strip() if train_name_value is not None else ""
-        live_status_value = _first_value(
+        status_value = _first_value(
             details,
-            ("liveStatus", "live_status", "runningStatus", "running_status", "status"),
+            ("status", "liveStatus", "live_status", "runningStatus", "running_status"),
         )
         normalized.append(
             {
                 "train_number": number,
                 "train_name": train_name or f"Train {number}",
-                "departs": _clock_time(
-                    _first_value(
-                        details,
-                        ("departs", "departureTime", "departure_time", "departure", "sourceDepartureTime", "fromTime"),
-                    )
+                "departure_time": _train_schedule_time(
+                    details,
+                    (
+                        "scheduledDeparture", "scheduled_departure", "departureTime", "departure_time",
+                        "from_std", "std", "departs", "departure", "sourceDepartureTime", "fromTime",
+                    ),
+                    "from",
+                    ("scheduledDeparture", "scheduled_departure", "departureTime", "departure_time", "std", "time"),
                 ),
-                "arrives": _clock_time(
-                    _first_value(
-                        details,
-                        ("arrives", "arrivalTime", "arrival_time", "arrival", "destinationArrivalTime", "toTime"),
-                    )
+                "arrival_time": _train_schedule_time(
+                    details,
+                    (
+                        "scheduledArrival", "scheduled_arrival", "arrivalTime", "arrival_time",
+                        "to_sta", "sta", "arrives", "arrival", "destinationArrivalTime", "toTime",
+                    ),
+                    "to",
+                    ("scheduledArrival", "scheduled_arrival", "arrivalTime", "arrival_time", "sta", "time"),
                 ),
-                "live_status": str(live_status_value).strip() if live_status_value is not None else "Status unavailable",
+                "status": str(status_value).strip() if status_value is not None else "Status unavailable",
             }
         )
     return normalized
