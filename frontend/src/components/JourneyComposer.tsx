@@ -136,8 +136,24 @@ function trainLookupKey(index: number, from: string, to: string, date: string): 
   return `${index}:${from}:${to}:${date}`;
 }
 
-function isUsableScheduleTime(value: string): boolean {
-  return /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value) && value !== "--:--";
+function isUsableScheduleTime(value: string | null | undefined): value is string {
+  return typeof value === "string" && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value);
+}
+
+function clearLegTrainSchedule(leg: JourneyLeg, from = leg.from, to = leg.to): JourneyLeg {
+  return {
+    ...leg,
+    from,
+    to,
+    train: "",
+    selectedTrainName: "",
+    departure: "",
+    arrival: "",
+    arrivesDayOffset: 0,
+    dirtyDeparts: false,
+    dirtyArrives: false,
+    lastAutofillKey: "",
+  };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -380,41 +396,60 @@ export default function JourneyComposer({ isStarting, error, onStart }: JourneyC
   }
 
   function updateLeg(index: number, field: "from" | "to" | "train" | "departure" | "arrival", value: string) {
+    const routeChanged = (field === "from" || field === "to") && legs[index]?.[field] !== value;
+    if (routeChanged) setLiveTrainLookups({});
     setFieldErrors((current) => {
-      const key = fieldErrorId(index, field);
-      if (!current[key]) return current;
       const updated = { ...current };
-      delete updated[key];
+      delete updated[fieldErrorId(index, field)];
+      if (field === "to" && routeChanged) {
+        for (let legIndex = index + 1; legIndex < legs.length; legIndex += 1) {
+          const nextFrom = legIndex === index + 1 ? value : legs[legIndex - 1].to;
+          if (legs[legIndex].from !== nextFrom) delete updated[fieldErrorId(legIndex, "from")];
+        }
+      }
       return updated;
     });
     setLegs((current) => {
       const updated = current.map((leg, legIndex) =>
         legIndex === index
-          ? {
-              ...leg,
-              [field]: value,
-              ...((field === "from" || field === "to" || field === "train")
-                ? { selectedTrainName: undefined }
-                : {}),
-              ...(field === "departure"
-                ? { dirtyDeparts: true, arrivesDayOffset: inferArrivesDayOffset(value, leg.arrival) }
-                : {}),
-              ...(field === "arrival"
-                ? { dirtyArrives: true, arrivesDayOffset: inferArrivesDayOffset(leg.departure, value) }
-                : {}),
-            }
+          ? routeChanged
+            ? clearLegTrainSchedule(
+                leg,
+                field === "from" ? value : leg.from,
+                field === "to" ? value : leg.to,
+              )
+            : {
+                ...leg,
+                [field]: value,
+                ...(field === "train" && leg.train !== value
+                  ? {
+                      selectedTrainName: undefined,
+                      departure: "",
+                      arrival: "",
+                      arrivesDayOffset: 0 as const,
+                      dirtyDeparts: false,
+                      dirtyArrives: false,
+                      lastAutofillKey: "",
+                    }
+                  : {}),
+                ...(field === "departure"
+                  ? { dirtyDeparts: true, arrivesDayOffset: inferArrivesDayOffset(value, leg.arrival) }
+                  : {}),
+                ...(field === "arrival"
+                  ? { dirtyArrives: true, arrivesDayOffset: inferArrivesDayOffset(leg.departure, value) }
+                  : {}),
+              }
           : leg,
       );
-      if (field === "to") {
+      if (field === "to" && routeChanged) {
         for (let legIndex = index + 1; legIndex < updated.length; legIndex += 1) {
-          updated[legIndex] = {
-            ...updated[legIndex],
-            from: updated[legIndex - 1].to,
-            selectedTrainName: undefined,
-          };
+          const nextFrom = updated[legIndex - 1].to;
+          if (updated[legIndex].from !== nextFrom) {
+            updated[legIndex] = clearLegTrainSchedule(updated[legIndex], nextFrom);
+          }
         }
       }
-      return applySchedules(updated);
+      return routeChanged ? updated : applySchedules(updated);
     });
   }
 
@@ -450,18 +485,19 @@ export default function JourneyComposer({ isStarting, error, onStart }: JourneyC
     });
     setLegs((current) => current.map((leg, legIndex) => {
       if (legIndex !== index) return leg;
-      const hasDeparture = isUsableScheduleTime(train.departure_time);
-      const hasArrival = isUsableScheduleTime(train.arrival_time);
-      const departure = hasDeparture ? train.departure_time : leg.departure;
-      const arrival = hasArrival ? train.arrival_time : leg.arrival;
+      const departureTime = isUsableScheduleTime(train.departure_time) ? train.departure_time : "";
+      const arrivalTime = isUsableScheduleTime(train.arrival_time) ? train.arrival_time : "";
+      const hasCompleteSchedule = Boolean(departureTime && arrivalTime);
+      const departure = hasCompleteSchedule ? departureTime : "";
+      const arrival = hasCompleteSchedule ? arrivalTime : "";
       return {
         ...leg,
         train: train.train_number,
-        selectedTrainName: train.train_name,
+        selectedTrainName: train.train_name ?? "",
         departure,
         arrival,
-        dirtyDeparts: hasDeparture ? false : leg.dirtyDeparts,
-        dirtyArrives: hasArrival ? false : leg.dirtyArrives,
+        dirtyDeparts: false,
+        dirtyArrives: false,
         arrivesDayOffset: inferArrivesDayOffset(departure, arrival),
         lastAutofillKey: JSON.stringify(["railradar", journeyDate, train.train_number]),
       };

@@ -27,9 +27,9 @@ export default function TransferTimeEstimate({
   const stationCode = junction.match(/\(([A-Za-z0-9]+)\)\s*$/)?.[1]?.toUpperCase() ?? junction;
 
   return (
-    <p className="break-words text-[11px] leading-5 text-[var(--text-secondary)] [overflow-wrap:anywhere]">
+    <p className="break-words text-xs leading-5 text-[var(--text-muted)] [overflow-wrap:anywhere]">
       Estimated platform change at <span className="font-semibold text-[var(--text-primary)]">{stationCode}</span>: {" "}
-      <span className="font-semibold tabular-nums text-[var(--text-primary)]">{evaluation.transfer_time_min} min</span>
+      <span className="text-sm font-bold tabular-nums text-[var(--text-primary)]">{evaluation.transfer_time_min} min</span>
       {" "}({travelerLabels[travelerType]} · base <span className="tabular-nums">{evaluation.base_transfer_min} min</span> × {travelerMultipliers[travelerType]})
     </p>
   );

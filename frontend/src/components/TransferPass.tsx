@@ -14,10 +14,10 @@ interface TransferPassProps {
 }
 
 const verdicts = {
-  GREEN: { title: "Safe to connect", className: "status-green" },
-  AMBER: { title: "Connection is tight", className: "status-amber" },
-  RED: { title: "Connection at risk", className: "status-red" },
-  STOPPED: { title: "Monitoring ended", className: "status-stopped" },
+  GREEN: { title: "Safe to connect", label: "SAFE · GREEN", className: "status-green", textClassName: "text-[var(--green)]" },
+  AMBER: { title: "Connection is tight", label: "AMBER · TIGHT", className: "status-amber", textClassName: "text-[var(--amber)]" },
+  RED: { title: "Connection at risk", label: "RED · AT RISK", className: "status-red", textClassName: "text-[var(--red)]" },
+  STOPPED: { title: "Monitoring ended", label: "STOPPED", className: "status-stopped", textClassName: "text-[var(--stopped)]" },
 } as const;
 
 function clockTime(minutes?: number): string | undefined {
@@ -42,12 +42,12 @@ export default function TransferPass({ transfer, index, isCheckingLive, onCheckL
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
             <p className="text-[10px] font-semibold uppercase tracking-[0.17em] text-[var(--text-muted)]">Connection {index + 1}</p>
-            <h2 className="mt-1.5 break-words text-xl font-semibold tracking-[-0.035em] text-[var(--text-primary)] sm:text-[22px]">
+            <h2 className={`mt-1.5 break-words text-2xl font-bold tracking-[-0.035em] sm:text-[28px] ${verdict.textClassName}`}>
               {verdict.title}
             </h2>
           </div>
-          <span className={`shrink-0 rounded-full border px-3 py-1.5 text-[10px] font-bold tracking-[0.1em] ${verdict.className}`}>
-            {evaluation.status}
+          <span className={`shrink-0 rounded-full border px-3 py-2 text-[11px] font-bold tracking-[0.08em] sm:text-xs ${verdict.className}`}>
+            {verdict.label}
           </span>
         </div>
 
@@ -58,7 +58,7 @@ export default function TransferPass({ transfer, index, isCheckingLive, onCheckL
             </span>
             <p className="mt-2 truncate text-[10px] font-medium text-[var(--text-muted)]">Arriving train</p>
             <p className="mt-0.5 break-words text-sm font-semibold text-[var(--text-primary)] [overflow-wrap:anywhere]">{trip.leg1_train}</p>
-            <p className="mt-0.5 text-[11px] tabular-nums text-[var(--text-muted)]">{arrivalTime ? `Arrives ${arrivalTime}` : "Train 1"}</p>
+            <p className="mt-0.5 text-xs font-semibold tabular-nums text-[var(--text-secondary)]">{arrivalTime ? `Arrives ${arrivalTime}` : "Train 1"}</p>
           </div>
           <div className="relative z-[1] min-w-0 text-center">
             <span className="mx-auto inline-flex size-4 items-center justify-center rounded-full border-2 border-[var(--primary)] bg-[var(--surface)]" aria-hidden="true">
@@ -66,7 +66,7 @@ export default function TransferPass({ transfer, index, isCheckingLive, onCheckL
             </span>
             <p className="mt-2 truncate text-[10px] font-medium text-[var(--text-muted)]">Change at</p>
             <p className="mt-0.5 break-words text-sm font-semibold text-[var(--text-primary)] [overflow-wrap:anywhere]" title={trip.junction}>{trip.junction}</p>
-            <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">{trip.nsg_tier}</p>
+            <p className="mt-0.5 text-xs font-medium text-[var(--text-muted)]">{trip.nsg_tier}</p>
           </div>
           <div className="relative z-[1] min-w-0 text-right">
             <span className="ml-auto inline-flex size-4 items-center justify-center rounded-full border-2 border-[var(--text-muted)] bg-[var(--surface)]" aria-hidden="true">
@@ -74,7 +74,7 @@ export default function TransferPass({ transfer, index, isCheckingLive, onCheckL
             </span>
             <p className="mt-2 truncate text-[10px] font-medium text-[var(--text-muted)]">Next train</p>
             <p className="mt-0.5 break-words text-sm font-semibold text-[var(--text-primary)] [overflow-wrap:anywhere]">{trip.leg2_train}</p>
-            <p className="mt-0.5 text-[11px] tabular-nums text-[var(--text-muted)]">{departureTime ? `Departs ${departureTime}` : "Train 2"}</p>
+            <p className="mt-0.5 text-xs font-semibold tabular-nums text-[var(--text-secondary)]">{departureTime ? `Departs ${departureTime}` : "Train 2"}</p>
           </div>
         </div>
         <div className="mt-4 rounded-lg border border-[var(--hairline)] bg-[var(--subtle)] px-3 py-2">
@@ -85,20 +85,20 @@ export default function TransferPass({ transfer, index, isCheckingLive, onCheckL
       <div className="px-4 py-4 sm:px-7 sm:py-5">
         <div className="grid grid-cols-3 divide-x divide-[var(--hairline)] rounded-2xl bg-[var(--subtle)] py-3.5">
           <div className="px-2 text-center sm:px-4">
-            <p className="text-[10px] font-medium text-[var(--text-secondary)]">Margin</p>
-            <p className="mt-1 break-words text-[21px] font-semibold leading-none tabular-nums tracking-[-0.04em] text-[var(--text-primary)] [overflow-wrap:anywhere] sm:text-[25px]">
+            <p className="text-xs font-medium text-[var(--text-muted)]">Margin</p>
+            <p className={`mt-1 break-words text-[22px] font-bold leading-none tabular-nums tracking-[-0.04em] [overflow-wrap:anywhere] sm:text-[26px] ${verdict.textClassName}`}>
               {evaluation.margin_min}<span className="ml-1 text-[10px] font-medium tracking-normal text-[var(--text-muted)]">min</span>
             </p>
           </div>
           <div className="px-2 text-center sm:px-4">
-            <p className="text-[10px] font-medium text-[var(--text-secondary)]">Effective delay</p>
-            <p className="mt-1 break-words text-[21px] font-semibold leading-none tabular-nums tracking-[-0.04em] text-[var(--text-primary)] [overflow-wrap:anywhere] sm:text-[25px]">
+            <p className="text-xs font-medium text-[var(--text-muted)]">Effective delay</p>
+            <p className="mt-1 break-words text-[22px] font-bold leading-none tabular-nums tracking-[-0.04em] text-[var(--text-primary)] [overflow-wrap:anywhere] sm:text-[26px]">
               {evaluation.effective_delay_min}<span className="ml-1 text-[10px] font-medium tracking-normal text-[var(--text-muted)]">min</span>
             </p>
           </div>
           <div className="px-2 text-center sm:px-4">
-            <p className="text-[10px] font-medium text-[var(--text-secondary)]">Station walk</p>
-            <p className="mt-1 break-words text-[21px] font-semibold leading-none tabular-nums tracking-[-0.04em] text-[var(--text-primary)] [overflow-wrap:anywhere] sm:text-[25px]">
+            <p className="text-xs font-medium text-[var(--text-muted)]">Station walk</p>
+            <p className="mt-1 break-words text-[22px] font-bold leading-none tabular-nums tracking-[-0.04em] text-[var(--text-primary)] [overflow-wrap:anywhere] sm:text-[26px]">
               {evaluation.walk_time_min}<span className="ml-1 text-[10px] font-medium tracking-normal text-[var(--text-muted)]">min</span>
             </p>
           </div>
