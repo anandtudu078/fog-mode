@@ -1,12 +1,20 @@
 from decimal import Decimal
 from typing import Any, Mapping
 
-from decision import (
-    compare_historical_patterns,
-    historical_profile_for_trip,
-    platform_history_for_trip,
-    reach_probability_from_buffer,
-)
+if __package__:
+    from .decision import (
+        compare_historical_patterns,
+        historical_profile_for_trip,
+        platform_history_for_trip,
+        reach_probability_from_buffer,
+    )
+else:
+    from decision import (
+        compare_historical_patterns,
+        historical_profile_for_trip,
+        platform_history_for_trip,
+        reach_probability_from_buffer,
+    )
 
 
 NSG_WALK_MINUTES = {

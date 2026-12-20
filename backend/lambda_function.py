@@ -7,31 +7,58 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 from urllib.parse import parse_qs, quote
 
-from alerts import (
-    dispatch_transition_alerts,
-    ensure_email_subscription,
-    mask_email,
-    normalize_email,
-)
-from decision_engine import evaluate_trip, parse_hhmm
-from rail_client import (
-    fetch_railradar_avg_delay,
-    fetch_railradar_delay,
-    fetch_railradar_progress,
-    fetch_railradar_trains_between,
-)
-from repository import (
-    get_trip,
-    load_historical_context,
-    record_feedback,
-    save_trip,
-    scan_all_trips,
-    stop_trip,
-    update_alert_state,
-    update_trip_status,
-)
-from route_validation import validate_route
-from weather import fetch_junction_weather
+if __package__:
+    from .alerts import (
+        dispatch_transition_alerts,
+        ensure_email_subscription,
+        mask_email,
+        normalize_email,
+    )
+    from .decision_engine import evaluate_trip, parse_hhmm
+    from .rail_client import (
+        fetch_railradar_avg_delay,
+        fetch_railradar_delay,
+        fetch_railradar_progress,
+        fetch_railradar_trains_between,
+    )
+    from .repository import (
+        get_trip,
+        load_historical_context,
+        record_feedback,
+        save_trip,
+        scan_all_trips,
+        stop_trip,
+        update_alert_state,
+        update_trip_status,
+    )
+    from .route_validation import validate_route
+    from .weather import fetch_junction_weather
+else:
+    from alerts import (
+        dispatch_transition_alerts,
+        ensure_email_subscription,
+        mask_email,
+        normalize_email,
+    )
+    from decision_engine import evaluate_trip, parse_hhmm
+    from rail_client import (
+        fetch_railradar_avg_delay,
+        fetch_railradar_delay,
+        fetch_railradar_progress,
+        fetch_railradar_trains_between,
+    )
+    from repository import (
+        get_trip,
+        load_historical_context,
+        record_feedback,
+        save_trip,
+        scan_all_trips,
+        stop_trip,
+        update_alert_state,
+        update_trip_status,
+    )
+    from route_validation import validate_route
+    from weather import fetch_junction_weather
 
 
 CORS_HEADERS = {
@@ -104,6 +131,42 @@ def _optional_nonnegative_number(value: Any) -> Decimal | None:
     return parsed
 
 
+def _nonnegative_integer(value: Any, field: str, default: Any = None) -> int:
+    if value is None and default is not None:
+        value = default
+    if isinstance(value, bool) or value is None:
+        raise ValueError(f"{field} must be a non-negative whole number.")
+    try:
+        parsed = Decimal(str(value))
+    except (InvalidOperation, TypeError, ValueError, OverflowError) as error:
+        raise ValueError(f"{field} must be a non-negative whole number.") from error
+    if not parsed.is_finite() or parsed < 0 or parsed != parsed.to_integral_value():
+        raise ValueError(f"{field} must be a non-negative whole number.")
+    return int(parsed)
+
+
+def _schedule_minute(value: Any, field: str) -> int:
+    if isinstance(value, str):
+        match = re.fullmatch(r"([01]\d|2[0-3]):([0-5]\d)", value.strip())
+        if match:
+            return parse_hhmm(value.strip())
+        raise ValueError(f"{field} must be a valid 24-hour time in HH:MM format.")
+    try:
+        minutes = _nonnegative_integer(value, field)
+    except ValueError as error:
+        raise ValueError(f"{field} must be a valid 24-hour time in HH:MM format.") from error
+    if minutes >= 1440:
+        raise ValueError(f"{field} must be a valid 24-hour time in HH:MM format.")
+    return minutes
+
+
+def _trip_identifier(value: Any) -> str | None:
+    if not isinstance(value, str):
+        return None
+    trip_id = value.strip()
+    return trip_id or None
+
+
 def _contact_fields(
     body: dict[str, Any],
 ) -> tuple[str | None, str | None]:
@@ -157,6 +220,8 @@ def handle_trains_between(query_params: dict[str, Any] | None) -> dict[str, Any]
     station_code_pattern = re.compile(r"^[A-Z0-9]{2,6}$")
     if not station_code_pattern.fullmatch(from_code) or not station_code_pattern.fullmatch(to_code):
         return response(400, {"error": "from and to must be valid station codes (2–6 letters or digits)."})
+    if from_code == to_code:
+        return response(400, {"error": "from and to must be different stations."})
 
     requested_date = str(query.get("date", "")).strip() or _india_today()
     if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", requested_date):
@@ -203,6 +268,9 @@ def _dispatch_and_store_alerts(
 
 
 def handle_create_trip(body: dict[str, Any]) -> dict[str, Any]:
+    if not isinstance(body, dict):
+        return response(400, {"error": "Request body must be a JSON object."})
+
     route_error = validate_route(body)
     if route_error:
         return response(400, {"error": route_error})
@@ -214,6 +282,24 @@ def handle_create_trip(body: dict[str, Any]) -> dict[str, Any]:
     traveler_type = str(body.get("traveler_type", "solo")).strip().lower()
     if traveler_type not in ("solo", "luggage", "family"):
         return response(400, {"error": "traveler_type must be solo, luggage, or family."})
+    traveler_profile = str(body.get("traveler_profile", "solo")).strip().lower()
+    if traveler_profile not in ("solo", "heavy_luggage", "family_elderly"):
+        return response(
+            400,
+            {"error": "traveler_profile must be solo, heavy_luggage, or family_elderly."},
+        )
+
+    try:
+        leg1_arr_min = _schedule_minute(body.get("leg1_arr", "10:00"), "leg1_arr")
+        leg2_dep_min = _schedule_minute(body.get("leg2_dep", "11:15"), "leg2_dep")
+        leg1_delay_min = _nonnegative_integer(
+            body.get("leg1_delay_min", 0), "leg1_delay_min"
+        )
+        last_ping_age_min = _nonnegative_integer(
+            body.get("last_ping_age_min", 0), "last_ping_age_min"
+        )
+    except ValueError as error:
+        return response(400, {"error": str(error)})
 
     now = int(time.time())
     trip_id = str(body.get("trip_id") or uuid.uuid4())
@@ -228,12 +314,12 @@ def handle_create_trip(body: dict[str, Any]) -> dict[str, Any]:
         "nsg_tier": str(body.get("nsg_tier", "NSG-1")).upper(),
         "leg1_train": str(body.get("leg1_train", "12301")),
         "leg2_train": str(body.get("leg2_train", "12952")),
-        "leg1_arr_min": parse_hhmm(body.get("leg1_arr", "10:00")),
-        "leg2_dep_min": parse_hhmm(body.get("leg2_dep", "11:15")),
-        "leg1_delay_min": int(body.get("leg1_delay_min", 0)),
-        "last_ping_age_min": int(body.get("last_ping_age_min", 0)),
+        "leg1_arr_min": leg1_arr_min,
+        "leg2_dep_min": leg2_dep_min,
+        "leg1_delay_min": leg1_delay_min,
+        "last_ping_age_min": last_ping_age_min,
         "fog_density": str(body.get("fog_density", "dense")).lower(),
-        "traveler_profile": str(body.get("traveler_profile", "solo")).lower(),
+        "traveler_profile": traveler_profile,
         "traveler_type": traveler_type,
         "active": True,
         "created_at": now,
@@ -277,14 +363,13 @@ def handle_create_trip(body: dict[str, Any]) -> dict[str, Any]:
 
 
 def handle_stop_trip(body: dict[str, Any]) -> dict[str, Any]:
-    trip_id = body.get("trip_id")
-    if not trip_id:
+    normalized_trip_id = _trip_identifier(body.get("trip_id"))
+    if not normalized_trip_id:
         return response(400, {"error": "Missing trip_id in request body."})
 
-    normalized_trip_id = str(trip_id)
     trip = get_trip(normalized_trip_id)
     if not trip:
-        return response(404, {"error": f"Trip {trip_id} not found."})
+        return response(404, {"error": f"Trip {normalized_trip_id} not found."})
 
     stop_trip(normalized_trip_id)
     trip["active"] = False
@@ -296,7 +381,7 @@ def handle_stop_trip(body: dict[str, Any]) -> dict[str, Any]:
     return response(
         200,
         {
-            "trip_id": trip_id,
+            "trip_id": normalized_trip_id,
             "trip": _public_trip(trip),
             "status": "STOPPED",
             "active": False,
@@ -311,11 +396,11 @@ def handle_stop_trip(body: dict[str, Any]) -> dict[str, Any]:
 
 def handle_get_status(query_params: dict[str, Any] | None) -> dict[str, Any]:
     query_params = query_params or {}
-    trip_id = query_params.get("trip_id")
+    trip_id = _trip_identifier(query_params.get("trip_id"))
     if not trip_id:
         return response(400, {"error": "Missing trip_id query parameter."})
 
-    trip = get_trip(str(trip_id))
+    trip = get_trip(trip_id)
     if not trip:
         return response(404, {"error": f"Trip {trip_id} not found."})
     trip.setdefault("traveler_type", "solo")
@@ -352,7 +437,7 @@ def handle_get_status(query_params: dict[str, Any] | None) -> dict[str, Any]:
     alert_sent = False
     if not stopped:
         update_trip_status(
-            str(trip_id),
+            trip_id,
             eval_result["status"],
             eval_result["margin_min"],
             leg1_delay_min=live_delay,
@@ -377,27 +462,37 @@ def handle_get_status(query_params: dict[str, Any] | None) -> dict[str, Any]:
             "data_source": data_source,
             "sns_alert_sent": alert_sent,
             "alert_summary": _alert_summary(trip),
-            "rescue_url": _rescue_url(str(trip_id)),
+            "rescue_url": _rescue_url(trip_id),
             **_historical_fields(eval_result),
         },
     )
 
 
 def handle_simulate_delay(body: dict[str, Any]) -> dict[str, Any]:
-    trip_id = body.get("trip_id")
+    trip_id = _trip_identifier(body.get("trip_id"))
     if not trip_id:
         return response(400, {"error": "Missing trip_id in request body."})
 
-    trip = get_trip(str(trip_id))
+    trip = get_trip(trip_id)
     if not trip:
         return response(404, {"error": f"Trip {trip_id} not found."})
 
     old_status = str(trip.get("status", "GREEN"))
     old_alert_state = str(trip.get("last_alert_state") or old_status)
-    new_delay = int(body.get("leg1_delay_min", trip.get("leg1_delay_min", 0)))
-    new_ping_age = int(
-        body.get("last_ping_age_min", trip.get("last_ping_age_min", 0))
-    )
+    try:
+        new_delay = _nonnegative_integer(
+            body.get("leg1_delay_min"),
+            "leg1_delay_min",
+            trip.get("leg1_delay_min", 0),
+        )
+        new_ping_age = _nonnegative_integer(
+            body.get("last_ping_age_min"),
+            "last_ping_age_min",
+            trip.get("last_ping_age_min", 0),
+        )
+    except ValueError as error:
+        return response(400, {"error": str(error)})
+
     new_fog = str(body.get("fog_density", trip.get("fog_density", "dense"))).lower()
     new_profile = str(
         body.get("traveler_profile", trip.get("traveler_profile", "solo"))
@@ -419,7 +514,7 @@ def handle_simulate_delay(body: dict[str, Any]) -> dict[str, Any]:
     eval_result, weather = _evaluate_with_weather(trip, hist_ctx)
     new_status = eval_result["status"]
     update_trip_status(
-        str(trip_id),
+        trip_id,
         new_status,
         eval_result["margin_min"],
         leg1_delay_min=new_delay,
@@ -433,7 +528,7 @@ def handle_simulate_delay(body: dict[str, Any]) -> dict[str, Any]:
     trip["traveler_profile"] = new_profile
     trip["traveler_type"] = new_traveler_type
     alert_sent = _dispatch_and_store_alerts(
-        str(trip_id), old_alert_state, new_status, trip, eval_result
+        trip_id, old_alert_state, new_status, trip, eval_result
     )
     return response(
         200,
@@ -445,27 +540,21 @@ def handle_simulate_delay(body: dict[str, Any]) -> dict[str, Any]:
             "evaluation": eval_result,
             "weather": weather,
             "alert_summary": _alert_summary(trip),
-            "rescue_url": _rescue_url(str(trip_id)),
+            "rescue_url": _rescue_url(trip_id),
             **_historical_fields(eval_result),
         },
     )
 
 
 def _feedback_integer(body: dict[str, Any], key: str) -> int:
-    value = body.get(key)
-    if value is None or isinstance(value, bool):
-        raise ValueError(f"{key} must be a non-negative number.")
-    parsed = int(value)
-    if parsed < 0:
-        raise ValueError(f"{key} must be a non-negative number.")
-    return parsed
+    return _nonnegative_integer(body.get(key), key)
 
 
 def handle_feedback(body: dict[str, Any]) -> dict[str, Any]:
-    trip_id = body.get("trip_id")
+    trip_id = _trip_identifier(body.get("trip_id"))
     if not trip_id:
         return response(400, {"error": "Missing trip_id in request body."})
-    trip = get_trip(str(trip_id))
+    trip = get_trip(trip_id)
     if not trip:
         return response(404, {"error": f"Trip {trip_id} not found."})
 
@@ -562,7 +651,13 @@ def handle_scheduled_monitor() -> dict[str, Any]:
 
 def lambda_handler(event: dict[str, Any], _context: Any) -> Any:
     global _REQUEST_ID
+    _REQUEST_ID = None
+    if not isinstance(event, dict):
+        return response(400, {"error": "Request event must be a JSON object."})
+
     request_context = event.get("requestContext") or {}
+    if not isinstance(request_context, dict):
+        request_context = {}
     _REQUEST_ID = (
         getattr(_context, "aws_request_id", None)
         or request_context.get("requestId")
@@ -574,27 +669,35 @@ def lambda_handler(event: dict[str, Any], _context: Any) -> Any:
             result["request_id"] = _REQUEST_ID
         return result
 
-    http_info = (event.get("requestContext") or {}).get("http") or {}
-    method = http_info.get("method", "").upper()
-    path = event.get("rawPath", "/")
+    http_info = request_context.get("http") or {}
+    if not isinstance(http_info, dict):
+        http_info = {}
+    method = str(http_info.get("method", "")).upper()
+    path = str(event.get("rawPath") or "/")
 
     if method == "OPTIONS":
         return response(200, {"ok": True})
 
-    raw_body = event.get("body") or "{}"
-    body = json.loads(raw_body) if isinstance(raw_body, str) else raw_body
-
     if method == "GET" and path.endswith("/trains/between"):
         return handle_trains_between(_event_query_parameters(event))
-    if method == "POST" and path.endswith("/trip"):
-        return handle_create_trip(body)
-    if method == "POST" and path.endswith("/stop-trip"):
-        return handle_stop_trip(body)
     if method == "GET" and path.endswith("/status"):
         return handle_get_status(_event_query_parameters(event))
-    if method == "POST" and path.endswith("/simulate-delay"):
-        return handle_simulate_delay(body)
-    if method == "POST" and path.endswith("/feedback"):
-        return handle_feedback(body)
+    if method == "POST":
+        raw_body = event.get("body") or "{}"
+        try:
+            body = json.loads(raw_body) if isinstance(raw_body, str) else raw_body
+        except (json.JSONDecodeError, TypeError, ValueError):
+            return response(400, {"error": "Request body must contain valid JSON."})
+        if not isinstance(body, dict):
+            return response(400, {"error": "Request body must be a JSON object."})
+
+        if path.endswith("/trip"):
+            return handle_create_trip(body)
+        if path.endswith("/stop-trip"):
+            return handle_stop_trip(body)
+        if path.endswith("/simulate-delay"):
+            return handle_simulate_delay(body)
+        if path.endswith("/feedback"):
+            return handle_feedback(body)
 
     return response(404, {"error": f"Unsupported route: {method} {path}"})

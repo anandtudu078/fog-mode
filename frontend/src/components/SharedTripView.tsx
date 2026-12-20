@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowLeft, Check, Copy, LoaderCircle, RefreshCw } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import CommuterStatus from "@/components/CommuterStatus";
 import Header from "@/components/Header";
@@ -43,6 +43,7 @@ export default function SharedTripView({ tripId }: SharedTripViewProps) {
   const [isCheckingLive, setIsCheckingLive] = useState(false);
   const [isSyncingDelay, setIsSyncingDelay] = useState(false);
   const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
+  const statusRequestRef = useRef<AbortController | null>(null);
 
   async function copyTripLink() {
     try {
@@ -58,34 +59,50 @@ export default function SharedTripView({ tripId }: SharedTripViewProps) {
   async function loadStatus(live = true) {
     if (!validTripId) return;
 
+    const controller = new AbortController();
+    statusRequestRef.current?.abort();
+    statusRequestRef.current = controller;
     setError("");
     setIsCheckingLive(true);
     try {
-      const response = await getTripStatus(validTripId, live);
-      if (!response) return;
+      const response = await getTripStatus(validTripId, live, controller.signal);
+      if (!response || controller.signal.aborted) return;
       setTransfer((previous) => toMonitoredTransfer(response, previous));
     } catch (loadError) {
-      setError(readableError(loadError));
+      if (!controller.signal.aborted) setError(readableError(loadError));
     } finally {
-      setIsCheckingLive(false);
+      if (statusRequestRef.current === controller) {
+        statusRequestRef.current = null;
+        setIsCheckingLive(false);
+      }
     }
   }
 
   useEffect(() => {
-    let active = true;
-    if (!validTripId) return () => { active = false; };
+    if (!validTripId) return;
 
-    getTripStatus(validTripId)
+    const controller = new AbortController();
+    statusRequestRef.current?.abort();
+    statusRequestRef.current = controller;
+    getTripStatus(validTripId, false, controller.signal)
       .then((response) => {
-        if (active && response) setTransfer((previous) => toMonitoredTransfer(response, previous));
+        if (!controller.signal.aborted && response) {
+          setTransfer((previous) => toMonitoredTransfer(response, previous));
+        }
       })
       .catch((loadError: unknown) => {
-        if (active) setError(readableError(loadError));
+        if (!controller.signal.aborted) setError(readableError(loadError));
       })
       .finally(() => {
-        if (active) setIsLoading(false);
+        if (statusRequestRef.current === controller) {
+          statusRequestRef.current = null;
+          setIsLoading(false);
+        }
       });
-    return () => { active = false; };
+    return () => {
+      statusRequestRef.current?.abort();
+      statusRequestRef.current = null;
+    };
   }, [validTripId]);
 
   async function syncWhatIfDelay(targetTripId: string, addedDelayMin: number): Promise<void> {

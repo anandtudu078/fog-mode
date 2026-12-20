@@ -340,12 +340,13 @@ export function submitFeedback(input: FeedbackInput): Promise<FeedbackResponse> 
 export function getTripStatus(
   tripId: string | null | undefined,
   live = false,
+  signal?: AbortSignal,
 ): Promise<TripStatusResponse | undefined> {
   const validTripId = tripId?.trim();
   if (!validTripId) return Promise.resolve(undefined);
 
   const query = `?trip_id=${encodeURIComponent(validTripId)}${live ? "&live=1" : ""}`;
-  return request<TripStatusResponse>(`/status${query}`);
+  return request<TripStatusResponse>(`/status${query}`, { signal });
 }
 
 export function simulateTripDelay(

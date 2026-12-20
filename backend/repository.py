@@ -3,11 +3,18 @@ import time
 from decimal import Decimal
 from typing import Any
 
-import boto3
+TABLE_NAME = os.environ.get("TABLE_NAME") or "fog_trips"
+_table: Any = None
 
 
-TABLE_NAME = os.environ["TABLE_NAME"]
-_table = boto3.resource("dynamodb").Table(TABLE_NAME)
+def _get_table() -> Any:
+    global _table
+    if _table is None:
+        import boto3
+
+        table_name = os.environ.get("TABLE_NAME") or TABLE_NAME
+        _table = boto3.resource("dynamodb").Table(table_name)
+    return _table
 
 
 def _to_dynamodb_value(value: Any) -> Any:
@@ -25,11 +32,11 @@ def _to_dynamodb_value(value: Any) -> Any:
 
 
 def _put_item(item: dict[str, Any]) -> None:
-    _table.put_item(Item=_to_dynamodb_value(item))
+    _get_table().put_item(Item=_to_dynamodb_value(item))
 
 
 def _update_item(**parameters: Any) -> None:
-    _table.update_item(**_to_dynamodb_value(parameters))
+    _get_table().update_item(**_to_dynamodb_value(parameters))
 
 
 def save_trip(trip: dict[str, Any]) -> None:
@@ -37,7 +44,7 @@ def save_trip(trip: dict[str, Any]) -> None:
 
 
 def get_trip(trip_id: str) -> dict[str, Any] | None:
-    result = _table.get_item(Key={"trip_id": trip_id})
+    result = _get_table().get_item(Key={"trip_id": trip_id})
     return result.get("Item")
 
 
@@ -110,7 +117,7 @@ def scan_all_trips() -> list[dict[str, Any]]:
     items: list[dict[str, Any]] = []
     scan_args: dict[str, Any] = {}
     while True:
-        result = _table.scan(**scan_args)
+        result = _get_table().scan(**scan_args)
         items.extend(result.get("Items", []))
         last_key = result.get("LastEvaluatedKey")
         if not last_key:
@@ -129,7 +136,7 @@ def _update_aggregate(
     counters: dict[str, Decimal],
 ) -> None:
     for _ in range(10):
-        current = _table.get_item(
+        current = _get_table().get_item(
             Key={"trip_id": trip_id},
             ConsistentRead=True,
         ).get("Item", {})

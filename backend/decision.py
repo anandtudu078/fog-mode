@@ -330,6 +330,9 @@ def compare_historical_patterns(
 
 def evaluate_trip(*args: Any, **kwargs: Any) -> dict[str, Any]:
     """Compatibility entry point for callers that import evaluation from this module."""
-    from decision_engine import evaluate_trip as evaluate
+    if __package__:
+        from .decision_engine import evaluate_trip as evaluate
+    else:
+        from decision_engine import evaluate_trip as evaluate
 
     return evaluate(*args, **kwargs)
