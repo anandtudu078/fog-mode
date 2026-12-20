@@ -10,8 +10,30 @@ TABLE_NAME = os.environ["TABLE_NAME"]
 _table = boto3.resource("dynamodb").Table(TABLE_NAME)
 
 
+def _to_dynamodb_value(value: Any) -> Any:
+    if isinstance(value, float):
+        return Decimal(str(value))
+    if isinstance(value, dict):
+        return {key: _to_dynamodb_value(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_to_dynamodb_value(item) for item in value]
+    if isinstance(value, tuple):
+        return tuple(_to_dynamodb_value(item) for item in value)
+    if isinstance(value, set):
+        return {_to_dynamodb_value(item) for item in value}
+    return value
+
+
+def _put_item(item: dict[str, Any]) -> None:
+    _table.put_item(Item=_to_dynamodb_value(item))
+
+
+def _update_item(**parameters: Any) -> None:
+    _table.update_item(**_to_dynamodb_value(parameters))
+
+
 def save_trip(trip: dict[str, Any]) -> None:
-    _table.put_item(Item=trip)
+    _put_item(trip)
 
 
 def get_trip(trip_id: str) -> dict[str, Any] | None:
@@ -46,7 +68,7 @@ def update_trip_status(
             updates.append(f"{attribute} = {token}")
             values[token] = value
 
-    _table.update_item(
+    _update_item(
         Key={"trip_id": trip_id},
         UpdateExpression="SET " + ", ".join(updates),
         ExpressionAttributeNames=names,
@@ -55,7 +77,7 @@ def update_trip_status(
 
 
 def stop_trip(trip_id: str) -> None:
-    _table.update_item(
+    _update_item(
         Key={"trip_id": trip_id},
         UpdateExpression="SET #active = :active, #s = :status, last_alert_state = :status",
         ExpressionAttributeNames={"#active": "active", "#s": "status"},
@@ -70,7 +92,7 @@ def update_alert_state(
     alert_phone_status: str,
     alert_email_subscription_status: str,
 ) -> None:
-    _table.update_item(
+    _update_item(
         Key={"trip_id": trip_id},
         UpdateExpression=(
             "SET last_alert_state = :state, "
@@ -154,7 +176,7 @@ def _update_aggregate(
             values[":expected_samples"] = sample_count
 
         try:
-            _table.update_item(
+            _update_item(
                 Key={"trip_id": trip_id},
                 UpdateExpression="SET " + ", ".join(updates),
                 ConditionExpression=condition,

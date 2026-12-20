@@ -49,7 +49,9 @@ _REQUEST_ID: str | None = None
 class DecimalEncoder(json.JSONEncoder):
     def default(self, o: Any) -> Any:
         if isinstance(o, Decimal):
-            return int(o) if o % 1 == 0 else float(o)
+            if not o.is_finite():
+                return None
+            return int(o) if o == o.to_integral_value() else float(o)
         return super().default(o)
 
 

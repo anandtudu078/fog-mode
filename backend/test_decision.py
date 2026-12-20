@@ -3,6 +3,7 @@ import io
 import json
 import sys
 import urllib.error
+from decimal import Decimal
 from types import ModuleType, SimpleNamespace
 
 import pytest
@@ -170,6 +171,21 @@ def test_post_trip_rejects_duplicate_train_numbers_across_route_legs(monkeypatch
 
     assert result["statusCode"] == 400
     assert "selected more than once" in json.loads(result["body"])["error"]
+
+
+def test_lambda_response_serializes_decimal_values_as_valid_json(monkeypatch):
+    app = _lambda_function_for_validation(monkeypatch)
+
+    result = app.response(
+        200,
+        {"integer": Decimal("12"), "fraction": Decimal("1.25"), "invalid": Decimal("NaN")},
+    )
+
+    assert json.loads(result["body"]) == {
+        "integer": 12,
+        "fraction": 1.25,
+        "invalid": None,
+    }
 
 
 def test_historical_profile_catalog_has_required_size_and_corridors():

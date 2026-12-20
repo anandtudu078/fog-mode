@@ -89,6 +89,17 @@ def test_email_subscription_failure_is_logged_and_nonfatal(monkeypatch, caplog):
     assert len(sns.subscribe_calls) == 1
 
 
+def test_blank_and_invalid_email_skip_sns_subscription(monkeypatch):
+    sns = FakeSNS()
+    monkeypatch.setattr(alerts, "_sns", sns)
+    monkeypatch.setattr(alerts, "SNS_TOPIC_ARN", "arn:aws:sns:ap-south-1:123:fog")
+    monkeypatch.delenv("SNS_TOPIC_ARN", raising=False)
+
+    assert alerts.ensure_email_subscription("  ", "trip-empty") == "not_configured"
+    assert alerts.ensure_email_subscription("invalid-email", "trip-invalid") == "not_configured"
+    assert sns.subscribe_calls == []
+
+
 def test_sms_is_deferred_when_feature_flag_is_disabled(monkeypatch):
     sns = FakeSNS()
     monkeypatch.setattr(alerts, "_sns", sns)
