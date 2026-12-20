@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowLeft, ArrowRight, Check, ChevronDown, Copy, LoaderCircle } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import CommuterStatus from "@/components/CommuterStatus";
 import FeedbackPanel from "@/components/FeedbackPanel";
 import Header from "@/components/Header";
@@ -11,7 +11,6 @@ import type { JourneyPlan } from "@/components/JourneyComposer";
 import SimulatorPanel from "@/components/SimulatorPanel";
 import TransferPass from "@/components/TransferPass";
 import {
-  checkApiReachability,
   createTrip,
   getTripStatus,
   simulateTripDelay,
@@ -54,16 +53,6 @@ export default function FogModeExperience() {
   const activeCount = transfers.filter(({ trip }) => isTripActive(trip)).length;
   const latestRequestId = [...transfers].reverse().find(({ requestId }) => requestId)?.requestId;
 
-  useEffect(() => {
-    let isMounted = true;
-    checkApiReachability().then((result) => {
-      if (!isMounted) return;
-      setApiConnectivity(result.reachable ? "online" : "offline");
-      setApiLatency(result.latencyMs ?? undefined);
-    });
-    return () => { isMounted = false; };
-  }, []);
-
   async function startMonitoring(plan: JourneyPlan) {
     setPageError("");
     if (plan.legs.length < 2) {
@@ -82,6 +71,7 @@ export default function FogModeExperience() {
       for (let index = 0; index < plan.legs.length - 1; index += 1) {
         const arrivingLeg = plan.legs[index];
         const connectingLeg = plan.legs[index + 1];
+        const requestStartedAt = performance.now();
         const created = await createTrip({
           junction: arrivingLeg.to.trim(),
           nsg_tier: plan.nsgTier,
@@ -100,6 +90,8 @@ export default function FogModeExperience() {
           ...(plan.alertPhone ? { alert_phone: plan.alertPhone } : {}),
           schedule_metadata: getTransferScheduleMetadata(plan.legs, index),
         });
+        setApiConnectivity("online");
+        setApiLatency(Math.round(performance.now() - requestStartedAt));
         createdTransfers.push({
           trip: created.trip,
           evaluation: created.evaluation,
@@ -132,14 +124,18 @@ export default function FogModeExperience() {
   }
 
   async function checkLiveStatus(tripId: string) {
-    setLiveTripId(tripId);
+    const validTripId = tripId?.trim();
+    if (!validTripId) return;
+
+    setLiveTripId(validTripId);
     setTransfers((current) => current.map((transfer) =>
-      transfer.trip.trip_id === tripId ? { ...transfer, liveError: undefined } : transfer,
+      transfer.trip.trip_id === validTripId ? { ...transfer, liveError: undefined } : transfer,
     ));
     try {
-      const response = await getTripStatus(tripId, true);
+      const response = await getTripStatus(validTripId, true);
+      if (!response) return;
       setTransfers((current) => current.map((transfer) => {
-        if (transfer.trip.trip_id !== tripId) return transfer;
+        if (transfer.trip.trip_id !== validTripId) return transfer;
         return {
           ...transfer,
           trip: response.trip,
@@ -158,7 +154,7 @@ export default function FogModeExperience() {
       }));
     } catch (error) {
       setTransfers((current) => current.map((transfer) =>
-        transfer.trip.trip_id === tripId ? { ...transfer, liveError: readableError(error) } : transfer,
+        transfer.trip.trip_id === validTripId ? { ...transfer, liveError: readableError(error) } : transfer,
       ));
     } finally {
       setLiveTripId(undefined);

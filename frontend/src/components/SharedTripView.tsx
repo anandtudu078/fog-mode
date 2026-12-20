@@ -36,6 +36,7 @@ function toMonitoredTransfer(response: TripStatusResponse, previous?: MonitoredT
 }
 
 export default function SharedTripView({ tripId }: SharedTripViewProps) {
+  const validTripId = tripId.trim();
   const [transfer, setTransfer] = useState<MonitoredTransfer>();
   const [error, setError] = useState("");
   const [isLoading, setIsLoading] = useState(true);
@@ -55,10 +56,13 @@ export default function SharedTripView({ tripId }: SharedTripViewProps) {
   }
 
   async function loadStatus(live = true) {
+    if (!validTripId) return;
+
     setError("");
     setIsCheckingLive(true);
     try {
-      const response = await getTripStatus(tripId, live);
+      const response = await getTripStatus(validTripId, live);
+      if (!response) return;
       setTransfer((previous) => toMonitoredTransfer(response, previous));
     } catch (loadError) {
       setError(readableError(loadError));
@@ -69,9 +73,11 @@ export default function SharedTripView({ tripId }: SharedTripViewProps) {
 
   useEffect(() => {
     let active = true;
-    getTripStatus(tripId)
+    if (!validTripId) return () => { active = false; };
+
+    getTripStatus(validTripId)
       .then((response) => {
-        if (active) setTransfer((previous) => toMonitoredTransfer(response, previous));
+        if (active && response) setTransfer((previous) => toMonitoredTransfer(response, previous));
       })
       .catch((loadError: unknown) => {
         if (active) setError(readableError(loadError));
@@ -80,7 +86,7 @@ export default function SharedTripView({ tripId }: SharedTripViewProps) {
         if (active) setIsLoading(false);
       });
     return () => { active = false; };
-  }, [tripId]);
+  }, [validTripId]);
 
   async function syncWhatIfDelay(targetTripId: string, addedDelayMin: number): Promise<void> {
     if (!transfer || transfer.trip.trip_id !== targetTripId) throw new Error("This trip is not ready to update yet.");
@@ -138,7 +144,8 @@ export default function SharedTripView({ tripId }: SharedTripViewProps) {
           </div>
         </div>
         {copyState === "failed" ? <p role="status" className="mb-4 text-xs text-[var(--text-secondary)]">Could not copy the link. You can copy it from the address bar.</p> : null}
-        {isLoading && !transfer ? (
+        {!validTripId ? <p role="alert" className="error-banner mb-4">A valid trip ID is required to load this journey.</p> : null}
+        {validTripId && isLoading && !transfer ? (
           <div role="status" className="surface-card flex min-h-32 items-center justify-center gap-3 p-6 text-sm text-[var(--text-secondary)]">
             <LoaderCircle size={18} className="animate-spin" aria-hidden="true" /> Loading trip status…
           </div>
@@ -154,7 +161,7 @@ export default function SharedTripView({ tripId }: SharedTripViewProps) {
             onSyncDelay={syncWhatIfDelay}
           />
         ) : null}
-        {!isLoading && !transfer && !error ? <p className="error-banner">This shared trip could not be found.</p> : null}
+        {validTripId && !isLoading && !transfer && !error ? <p className="error-banner">This shared trip could not be found.</p> : null}
       </main>
       <footer className="w-full min-w-0 border-t border-[var(--hairline)] bg-[var(--surface)]">
         <p className="mx-auto max-w-4xl px-4 py-4 text-xs leading-5 text-[var(--text-muted)] sm:px-8">

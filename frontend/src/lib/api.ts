@@ -283,25 +283,6 @@ export interface FeedbackResponse {
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL?.replace(/\/+$/, "");
 
-export async function checkApiReachability(): Promise<{
-  reachable: boolean;
-  latencyMs: number | null;
-}> {
-  if (!API_BASE_URL) return { reachable: false, latencyMs: null };
-
-  const startedAt = performance.now();
-  try {
-    const response = await fetch(`${API_BASE_URL}/status`, { cache: "no-store" });
-    const latencyMs = Math.round(performance.now() - startedAt);
-    return {
-      reachable: response.ok || response.status === 400,
-      latencyMs,
-    };
-  } catch {
-    return { reachable: false, latencyMs: null };
-  }
-}
-
 function errorMessage(payload: unknown): string | undefined {
   if (
     typeof payload === "object" &&
@@ -362,10 +343,13 @@ export function submitFeedback(input: FeedbackInput): Promise<FeedbackResponse> 
 }
 
 export function getTripStatus(
-  tripId: string,
+  tripId: string | null | undefined,
   live = false,
-): Promise<TripStatusResponse> {
-  const query = `?trip_id=${encodeURIComponent(tripId)}${live ? "&live=1" : ""}`;
+): Promise<TripStatusResponse | undefined> {
+  const validTripId = tripId?.trim();
+  if (!validTripId) return Promise.resolve(undefined);
+
+  const query = `?trip_id=${encodeURIComponent(validTripId)}${live ? "&live=1" : ""}`;
   return request<TripStatusResponse>(`/status${query}`);
 }
 
