@@ -341,7 +341,7 @@ export default function FogModeExperience() {
             <JourneyComposer isStarting={isStarting} error={pageError} onStart={startMonitoring} />
           ) : (
           <section className="mx-auto max-w-4xl">
-            <section className="mb-6 rounded-2xl border border-white/90 bg-white/85 p-4 shadow-[0_12px_36px_rgb(15_23_42/8%)] backdrop-blur-md sm:p-5">
+            <section className="mb-6 bg-transparent">
               <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
                 <button type="button" onClick={planAnotherJourney} className="inline-flex min-h-11 items-center gap-2 rounded-lg px-2 text-sm font-semibold text-slate-800 transition hover:text-slate-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]">
                   <ArrowLeft size={16} aria-hidden="true" /> New journey
