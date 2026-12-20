@@ -1,5 +1,6 @@
 import { ArrowRight, Footprints, TrainFront } from "lucide-react";
 import type { MonitoredTransfer } from "@/lib/journey";
+import { formatDuration } from "@/lib/formatDuration";
 
 function clockTime(minutes?: number): string | undefined {
   if (minutes === undefined || !Number.isFinite(minutes)) return undefined;
@@ -34,7 +35,7 @@ export default function TransferTimeline({ transfer }: TransferTimelineProps) {
           <span className="inline-flex size-8 items-center justify-center rounded-full bg-[var(--green-surface)] text-[var(--green)]"><Footprints size={16} aria-hidden="true" /></span>
           <p className="mt-2 text-[10px] font-semibold text-[var(--text-primary)]">Walk / FOB</p>
           <p className="mt-1 text-[10px] leading-4 text-[var(--text-muted)]">Follow signs; ask staff or porter if needed</p>
-          <p className="mt-1 text-[10px] tabular-nums text-[var(--text-secondary)]">Estimate · {evaluation.walk_time_min} min</p>
+          <p className="mt-1 text-[10px] tabular-nums text-[var(--text-secondary)]">Estimate · {formatDuration(evaluation.walk_time_min)}</p>
         </div>
         <ArrowRight className="mt-2 text-[var(--text-muted)]" size={14} aria-hidden="true" />
         <div className="min-w-0 text-right">

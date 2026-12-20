@@ -1,4 +1,5 @@
 import type { ContextFactors, TripEvaluation } from "@/lib/api";
+import { formatDuration } from "@/lib/formatDuration";
 
 interface HonestDataBadgeProps {
   evaluation: TripEvaluation;
@@ -66,7 +67,7 @@ export default function HonestDataBadge({ evaluation }: HonestDataBadgeProps) {
           <span className="font-semibold text-[var(--text-primary)]">Date window:</span> {displayDateWindow(factors, comparison.date_window)}
         </p>
         <p className="rounded-lg bg-[var(--subtle)] px-3 py-2 text-[11px] leading-5 text-[var(--text-secondary)] sm:col-span-2">
-          <span className="font-semibold text-[var(--text-primary)]">Arrival prior:</span> p50 {comparison.p50_arrival_delta_min} min · p85 {comparison.p85_arrival_delta_min} min · p90 {comparison.p90_arrival_delta_min} min. {evaluation.recovery_outlook ?? "No recovery history yet."}
+          <span className="font-semibold text-[var(--text-primary)]">Arrival prior:</span> p50 {formatDuration(comparison.p50_arrival_delta_min)} · p85 {formatDuration(comparison.p85_arrival_delta_min)} · p90 {formatDuration(comparison.p90_arrival_delta_min)}. {evaluation.recovery_outlook ?? "No recovery history yet."}
         </p>
       </div>
 
@@ -111,7 +112,7 @@ export default function HonestDataBadge({ evaluation }: HonestDataBadgeProps) {
               <tr key={run?.run_id ?? `empty-${index}`} className="border-t border-[var(--hairline)] text-[var(--text-secondary)]">
                 <td className="px-3 py-2">Run {index + 1}</td>
                 <td className="px-3 py-2 tabular-nums">{run?.date ?? "—"}</td>
-                <td className="px-3 py-2 tabular-nums">{run?.actual_delay_min === undefined ? "—" : `${run.actual_delay_min} min`}</td>
+                <td className="px-3 py-2 tabular-nums">{run?.actual_delay_min === undefined ? "—" : formatDuration(run.actual_delay_min)}</td>
                 <td className="px-3 py-2">{run ? (run.made_connection === undefined ? "Not reported" : run.made_connection ? "Made it" : "Missed") : "No individual record returned"}</td>
               </tr>
             ))}

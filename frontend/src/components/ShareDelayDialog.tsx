@@ -5,6 +5,7 @@ import { Check, Copy, Download, X } from "lucide-react";
 import Image from "next/image";
 import QRCode from "qrcode";
 import type { MonitoredTransfer } from "@/lib/journey";
+import { formatDuration } from "@/lib/formatDuration";
 
 interface ShareDelayDialogProps {
   transfer: MonitoredTransfer;
@@ -33,7 +34,7 @@ export default function ShareDelayDialog({ transfer, open, onClose }: ShareDelay
   const updateText = [
     `Fog Mode connection check · ${transfer.trip.junction}`,
     `${evaluation.status}${evaluation.status === "STOPPED" ? "" : ` · ${evaluation.reach_probability_pct}% estimated catch chance`}`,
-    `Margin ${evaluation.margin_min} min · effective delay ${evaluation.effective_delay_min} min · walk estimate ${evaluation.walk_time_min} min`,
+    `Margin ${formatDuration(evaluation.margin_min)} · effective delay ${formatDuration(evaluation.effective_delay_min)} · walk estimate ${formatDuration(evaluation.walk_time_min)}`,
     url,
     "Planning aid only — confirm live details with Indian Railways / NTES.",
   ].join("\n");
@@ -108,8 +109,8 @@ export default function ShareDelayDialog({ transfer, open, onClose }: ShareDelay
       context.fillText(evaluation.status === "STOPPED" ? "Monitoring ended" : `${evaluation.reach_probability_pct}% estimated catch chance`, 420, 300);
       context.font = "24px Arial, sans-serif";
       context.fillStyle = color("--text-secondary");
-      context.fillText(`Margin ${evaluation.margin_min} min · delay ${evaluation.effective_delay_min} min`, 420, 356);
-      context.fillText(`Walk estimate ${evaluation.walk_time_min} min`, 420, 398);
+      context.fillText(`Margin ${formatDuration(evaluation.margin_min)} · delay ${formatDuration(evaluation.effective_delay_min)}`, 420, 356);
+      context.fillText(`Walk estimate ${formatDuration(evaluation.walk_time_min)}`, 420, 398);
       context.font = "18px Arial, sans-serif";
       context.fillStyle = color("--text-muted");
       context.fillText("Scan to open the shareable trip status", 420, 458);
@@ -147,7 +148,7 @@ export default function ShareDelayDialog({ transfer, open, onClose }: ShareDelay
             <p className="mt-3 text-2xl font-semibold tabular-nums tracking-[-0.04em] text-[var(--text-primary)]">
               {evaluation.status === "STOPPED" ? "Monitoring ended" : `${evaluation.reach_probability_pct}% estimated catch`}
             </p>
-            <p className="mt-1 text-xs leading-5 text-[var(--text-secondary)]">Margin {evaluation.margin_min} min · delay {evaluation.effective_delay_min} min · walk {evaluation.walk_time_min} min</p>
+            <p className="mt-1 text-xs leading-5 text-[var(--text-secondary)]">Margin {formatDuration(evaluation.margin_min)} · delay {formatDuration(evaluation.effective_delay_min)} · walk {formatDuration(evaluation.walk_time_min)}</p>
             <a href={url} className="mt-2 block break-all text-[10px] text-[var(--primary)] underline [overflow-wrap:anywhere]">{url}</a>
           </div>
           <div className="mx-auto grid size-[180px] place-items-center rounded-xl border border-[var(--hairline)] bg-[var(--surface)] p-2 sm:mx-0" aria-label="QR code for this trip">

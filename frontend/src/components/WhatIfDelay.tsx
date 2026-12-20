@@ -4,6 +4,7 @@ import { useState } from "react";
 import { ChevronDown, LoaderCircle, Sparkles } from "lucide-react";
 import type { TripEvaluation } from "@/lib/api";
 import type { MonitoredTransfer } from "@/lib/journey";
+import { formatDuration } from "@/lib/formatDuration";
 
 interface WhatIfDelayProps {
   transfer: MonitoredTransfer;
@@ -73,7 +74,7 @@ export default function WhatIfDelay({ transfer, isSyncing, onSync }: WhatIfDelay
       </summary>
       <div className="border-t border-[var(--hairline)] px-4 py-4">
         <label className="block text-[11px] font-medium text-[var(--text-secondary)]" htmlFor={`what-if-${transfer.trip.trip_id}`}>
-          Add delay · <span className="tabular-nums">+{addedDelayMin} min</span>
+          Add delay · <span className="tabular-nums">+{formatDuration(addedDelayMin)}</span>
           <input
             id={`what-if-${transfer.trip.trip_id}`}
             type="range"
@@ -85,11 +86,11 @@ export default function WhatIfDelay({ transfer, isSyncing, onSync }: WhatIfDelay
             onChange={(event) => setAddedDelayMin(Number(event.target.value))}
             className="range-input mt-2 w-full accent-[var(--primary)]"
           />
-          <span className="mt-1 flex justify-between text-[10px] tabular-nums text-[var(--text-muted)]"><span>+0 min</span><span>+180 min</span></span>
+          <span className="mt-1 flex justify-between text-[10px] tabular-nums text-[var(--text-muted)]"><span>+{formatDuration(0)}</span><span>+{formatDuration(180)}</span></span>
         </label>
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[var(--subtle)] px-3 py-2.5">
           <p className="text-[11px] leading-5 text-[var(--text-secondary)]">
-            Preview only · margin <span className="font-semibold tabular-nums">{previewMargin} min</span>
+            Preview only · margin <span className="font-semibold tabular-nums">{formatDuration(previewMargin)}</span>
           </p>
           <p className={`text-xs font-semibold tabular-nums ${statusColor[stopped ? "STOPPED" : status]}`}>
             {stopped ? "Monitoring ended" : `${probability}% · ${status}`}

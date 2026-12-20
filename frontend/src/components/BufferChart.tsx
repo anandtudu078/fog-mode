@@ -1,4 +1,5 @@
 import type { ChartBreakdown, TripEvaluation } from "@/lib/api";
+import { formatDuration } from "@/lib/formatDuration";
 
 interface BufferChartProps {
   breakdown: ChartBreakdown;
@@ -19,7 +20,7 @@ export default function BufferChart({ breakdown, status }: BufferChartProps) {
     breakdown.occasion_crowd_mins +
     breakdown.stale_buffer_mins;
   const scale = Math.max(breakdown.layover_mins, requiredBuffer, 1);
-  const remainingLabel = `${breakdown.remaining_buffer > 0 ? "+" : ""}${breakdown.remaining_buffer} min`;
+  const remainingLabel = `${breakdown.remaining_buffer > 0 ? "+" : ""}${formatDuration(breakdown.remaining_buffer)}`;
 
   return (
     <figure className="rounded-xl border border-[var(--hairline)] bg-[var(--surface)] px-3.5 py-3">
@@ -30,7 +31,7 @@ export default function BufferChart({ breakdown, status }: BufferChartProps) {
       <div
         className="mt-3 space-y-2.5"
         role="img"
-        aria-label={`Transfer window ${breakdown.layover_mins} minutes; estimated time needed ${requiredBuffer} minutes; remaining buffer ${remainingLabel}.`}
+        aria-label={`Transfer window ${formatDuration(breakdown.layover_mins)}; estimated time needed ${formatDuration(requiredBuffer)}; remaining buffer ${remainingLabel}.`}
       >
         <div className="grid grid-cols-[5.5rem_minmax(0,1fr)_3.25rem] items-center gap-2 text-[10px]">
           <span className="text-[var(--text-secondary)]">Transfer</span>
@@ -40,7 +41,7 @@ export default function BufferChart({ breakdown, status }: BufferChartProps) {
               style={{ width: `${(breakdown.layover_mins / scale) * 100}%` }}
             />
           </span>
-          <span className="text-right tabular-nums text-[var(--text-secondary)]">{breakdown.layover_mins} min</span>
+          <span className="text-right tabular-nums text-[var(--text-secondary)]">{formatDuration(breakdown.layover_mins)}</span>
         </div>
         <div className="grid grid-cols-[5.5rem_minmax(0,1fr)_3.25rem] items-center gap-2 text-[10px]">
           <span className="text-[var(--text-secondary)]">Used buffer</span>
@@ -50,12 +51,12 @@ export default function BufferChart({ breakdown, status }: BufferChartProps) {
               style={{ width: `${(requiredBuffer / scale) * 100}%` }}
             />
           </span>
-          <span className="text-right tabular-nums text-[var(--text-secondary)]">{requiredBuffer} min</span>
+          <span className="text-right tabular-nums text-[var(--text-secondary)]">{formatDuration(requiredBuffer)}</span>
         </div>
       </div>
       <div className="mt-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-[var(--hairline)] pt-2.5">
         <p className="text-[10px] leading-4 text-[var(--text-muted)]">
-          Delay {breakdown.predicted_arrival_delay} + crossing {breakdown.predicted_cross_mins} + crowd {breakdown.occasion_crowd_mins} + stale {breakdown.stale_buffer_mins} min
+          Delay {formatDuration(breakdown.predicted_arrival_delay)} + crossing {formatDuration(breakdown.predicted_cross_mins)} + crowd {formatDuration(breakdown.occasion_crowd_mins)} + stale {formatDuration(breakdown.stale_buffer_mins)}
         </p>
         <p className="text-[11px] font-semibold tabular-nums text-[var(--text-primary)]">Remaining {remainingLabel}</p>
       </div>

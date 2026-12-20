@@ -5,6 +5,7 @@ import BufferChart from "@/components/BufferChart";
 import TransferTimeEstimate from "@/components/TransferTimeEstimate";
 import type { MonitoredTransfer } from "@/lib/journey";
 import { isTripActive } from "@/lib/journey";
+import { formatDuration } from "@/lib/formatDuration";
 
 interface TransferPassProps {
   transfer: MonitoredTransfer;
@@ -87,19 +88,19 @@ export default function TransferPass({ transfer, index, isCheckingLive, onCheckL
           <div className="px-2 text-center sm:px-4">
             <p className="text-xs font-medium text-[var(--text-muted)]">Margin</p>
             <p className={`mt-1 break-words text-[22px] font-bold leading-none tabular-nums tracking-[-0.04em] [overflow-wrap:anywhere] sm:text-[26px] ${verdict.textClassName}`}>
-              {evaluation.margin_min}<span className="ml-1 text-[10px] font-medium tracking-normal text-[var(--text-muted)]">min</span>
+              {formatDuration(evaluation.margin_min)}
             </p>
           </div>
           <div className="px-2 text-center sm:px-4">
             <p className="text-xs font-medium text-[var(--text-muted)]">Effective delay</p>
             <p className="mt-1 break-words text-[22px] font-bold leading-none tabular-nums tracking-[-0.04em] text-[var(--text-primary)] [overflow-wrap:anywhere] sm:text-[26px]">
-              {evaluation.effective_delay_min}<span className="ml-1 text-[10px] font-medium tracking-normal text-[var(--text-muted)]">min</span>
+              {formatDuration(evaluation.effective_delay_min)}
             </p>
           </div>
           <div className="px-2 text-center sm:px-4">
             <p className="text-xs font-medium text-[var(--text-muted)]">Station walk</p>
             <p className="mt-1 break-words text-[22px] font-bold leading-none tabular-nums tracking-[-0.04em] text-[var(--text-primary)] [overflow-wrap:anywhere] sm:text-[26px]">
-              {evaluation.walk_time_min}<span className="ml-1 text-[10px] font-medium tracking-normal text-[var(--text-muted)]">min</span>
+              {formatDuration(evaluation.walk_time_min)}
             </p>
           </div>
         </div>
@@ -115,16 +116,16 @@ export default function TransferPass({ transfer, index, isCheckingLive, onCheckL
           </p>
           <div className="mt-3 grid gap-2 text-[11px] text-[var(--text-secondary)] sm:grid-cols-2">
             <p className="tabular-nums">
-              Arrival delta · p50 {evaluation.historical_comparison.p50_arrival_delta_min} min · p85 {evaluation.historical_comparison.p85_arrival_delta_min} min · p90 {evaluation.historical_comparison.p90_arrival_delta_min} min
+              Arrival delta · p50 {formatDuration(evaluation.historical_comparison.p50_arrival_delta_min)} · p85 {formatDuration(evaluation.historical_comparison.p85_arrival_delta_min)} · p90 {formatDuration(evaluation.historical_comparison.p90_arrival_delta_min)}
             </p>
             <p className="tabular-nums">
               On-time chance estimate · {evaluation.on_time_probability}%
             </p>
             <p className="tabular-nums">
-              Platform crossing · p50 {evaluation.platform_history.p50_crossing_min} min · p85 {evaluation.platform_history.p85_crossing_min} min
+              Platform crossing · p50 {formatDuration(evaluation.platform_history.p50_crossing_min)} · p85 {formatDuration(evaluation.platform_history.p85_crossing_min)}
             </p>
             <p className="tabular-nums">
-              Buffer · {evaluation.effective_buffer} min total ({evaluation.effective_buffer_breakdown.arrival_delay_min} delay + {evaluation.effective_buffer_breakdown.stale_uncertainty_min} stale + {evaluation.effective_buffer_breakdown.platform_crossing_min} crossing)
+              Buffer · {formatDuration(evaluation.effective_buffer)} total ({formatDuration(evaluation.effective_buffer_breakdown.arrival_delay_min)} delay + {formatDuration(evaluation.effective_buffer_breakdown.stale_uncertainty_min)} stale + {formatDuration(evaluation.effective_buffer_breakdown.platform_crossing_min)} crossing)
             </p>
           </div>
           <p className="mt-2 text-[10px] leading-5 text-[var(--text-muted)]">
@@ -137,7 +138,7 @@ export default function TransferPass({ transfer, index, isCheckingLive, onCheckL
             <Clock3 size={14} className="mt-0.5 shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
             <span>
               {evaluation.stale_buffer_min > 0
-                ? `Quiet feed · ${evaluation.stale_buffer_min} min buffer included.`
+                ? `Quiet feed · ${formatDuration(evaluation.stale_buffer_min)} buffer included.`
                 : "No extra quiet-feed buffer applied."}
             </span>
           </div>

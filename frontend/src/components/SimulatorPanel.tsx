@@ -4,6 +4,7 @@ import { ChevronDown, CloudFog, LoaderCircle } from "lucide-react";
 import { useState } from "react";
 import type { SimulateDelayResponse } from "@/lib/api";
 import type { MonitoredTransfer } from "@/lib/journey";
+import { formatDuration } from "@/lib/formatDuration";
 
 interface SimulatorPanelProps {
   transfers: MonitoredTransfer[];
@@ -58,7 +59,7 @@ export default function SimulatorPanel({ transfers, isApplying, onApply }: Simul
           </label>
         ) : null}
         <label>
-          <span className="field-label">Train delay · <span className="tabular-nums">{delayMin} min</span></span>
+          <span className="field-label">Train delay · <span className="tabular-nums">{formatDuration(delayMin)}</span></span>
           <input
             type="range"
             min="0"
@@ -71,7 +72,7 @@ export default function SimulatorPanel({ transfers, isApplying, onApply }: Simul
           <span className="mt-1 flex justify-between text-[10px] tabular-nums text-[var(--text-muted)]"><span>0 min</span><span>300 min</span></span>
         </label>
         <label>
-          <span className="field-label">Quiet feed age · <span className="tabular-nums">{pingAgeMin} min</span></span>
+          <span className="field-label">Quiet feed age · <span className="tabular-nums">{formatDuration(pingAgeMin)}</span></span>
           <input
             type="range"
             min="0"

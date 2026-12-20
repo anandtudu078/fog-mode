@@ -1,4 +1,5 @@
 import type { TripEvaluation } from "@/lib/api";
+import { formatDuration } from "@/lib/formatDuration";
 
 const travelerLabels = {
   solo: "Solo",
@@ -29,8 +30,8 @@ export default function TransferTimeEstimate({
   return (
     <p className="break-words text-xs leading-5 text-[var(--text-muted)] [overflow-wrap:anywhere]">
       Estimated platform change at <span className="font-semibold text-[var(--text-primary)]">{stationCode}</span>: {" "}
-      <span className="text-sm font-bold tabular-nums text-[var(--text-primary)]">{evaluation.transfer_time_min} min</span>
-      {" "}({travelerLabels[travelerType]} · base <span className="tabular-nums">{evaluation.base_transfer_min} min</span> × {travelerMultipliers[travelerType]})
+      <span className="text-sm font-bold tabular-nums text-[var(--text-primary)]">{formatDuration(evaluation.transfer_time_min)}</span>
+      {" "}({travelerLabels[travelerType]} · base <span className="tabular-nums">{formatDuration(evaluation.base_transfer_min)}</span> × {travelerMultipliers[travelerType]})
     </p>
   );
 }
