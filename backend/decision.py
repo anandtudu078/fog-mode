@@ -94,6 +94,9 @@ def historical_profile_for_trip(trip: Mapping[str, Any]) -> dict[str, Any]:
 
     junction = _station_code(trip.get("junction"))
     junction_profile = profiles.get("junctions", {}).get(junction, {})
+    base_transfer_min = int(
+        junction_profile.get("base_platform_crossing_min", 12)
+    )
     return {
         "corridor_used": str(selected.get("corridor") or inferred_corridor),
         "historical_confidence": confidence,
@@ -103,6 +106,7 @@ def historical_profile_for_trip(trip: Mapping[str, Any]) -> dict[str, Any]:
         "recovery_rate_min_per_100km": float(
             selected.get("recovery_rate_min_per_100km", 0)
         ),
+        "base_transfer_min": base_transfer_min,
         "base_platform_crossing_min": int(
             junction_profile.get("base_platform_crossing_min", 18)
         ),

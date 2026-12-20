@@ -27,6 +27,7 @@ def update_trip_status(
     last_ping_age_min: int | None = None,
     fog_density: str | None = None,
     traveler_profile: str | None = None,
+    traveler_type: str | None = None,
     remaining_distance_km: int | Decimal | None = None,
 ) -> None:
     values: dict[str, Any] = {":status": status, ":margin": Decimal(str(margin_min))}
@@ -37,6 +38,7 @@ def update_trip_status(
         ("last_ping_age_min", last_ping_age_min, ":ping"),
         ("fog_density", fog_density, ":fog"),
         ("traveler_profile", traveler_profile, ":profile"),
+        ("traveler_type", traveler_type, ":traveler_type"),
         ("remaining_distance_km", remaining_distance_km, ":distance"),
     )
     for attribute, value, token in optional_values:

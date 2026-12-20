@@ -17,7 +17,7 @@ import {
   simulateTripDelay,
   stopTrip,
 } from "@/lib/api";
-import type { SimulateDelayResponse, TravelerProfile } from "@/lib/api";
+import type { SimulateDelayResponse, TravelerProfile, TravelerType } from "@/lib/api";
 import { getAlertMessage, isTripActive } from "@/lib/journey";
 import type { MonitoredTransfer } from "@/lib/journey";
 import { getTransferScheduleMetadata } from "@/lib/trainSchedules";
@@ -28,6 +28,12 @@ function readableError(error: unknown): string {
 
 function alertMessage(sent: boolean, oldStatus: string, newStatus: string): string {
   return getAlertMessage(sent, oldStatus, newStatus);
+}
+
+function travelerTypeForProfile(profile: TravelerProfile): TravelerType {
+  if (profile === "heavy_luggage") return "luggage";
+  if (profile === "family_elderly") return "family";
+  return "solo";
 }
 
 export default function FogModeExperience() {
@@ -84,6 +90,7 @@ export default function FogModeExperience() {
           leg1_arr: arrivingLeg.arrival,
           leg2_dep: connectingLeg.departure,
           traveler_profile: plan.travelerProfile,
+          traveler_type: plan.travelerType,
           ...(plan.alertEmail ? { alert_email: plan.alertEmail } : {}),
           ...(plan.alertPhone ? { alert_phone: plan.alertPhone } : {}),
           schedule_metadata: getTransferScheduleMetadata(plan.legs, index),
@@ -173,6 +180,9 @@ export default function FogModeExperience() {
             ...transfer.trip,
             leg1_delay_min: delayMin,
             last_ping_age_min: pingAgeMin,
+            traveler_type: response.traveler_type,
+            base_transfer_min: response.base_transfer_min,
+            transfer_time_min: response.transfer_time_min,
             status: response.new_status,
             margin_min: response.evaluation.margin_min,
           },
@@ -212,6 +222,7 @@ export default function FogModeExperience() {
           leg1_delay_min: transfer.trip.leg1_delay_min,
           last_ping_age_min: transfer.trip.last_ping_age_min,
           traveler_profile: profile,
+          traveler_type: travelerTypeForProfile(profile),
         });
         setTransfers((current) => current.map((item) => item.trip.trip_id === transfer.trip.trip_id
           ? {
@@ -219,6 +230,9 @@ export default function FogModeExperience() {
               trip: {
                 ...item.trip,
                 traveler_profile: profile,
+                traveler_type: response.traveler_type,
+                base_transfer_min: response.base_transfer_min,
+                transfer_time_min: response.transfer_time_min,
                 status: response.new_status,
                 margin_min: response.evaluation.margin_min,
               },

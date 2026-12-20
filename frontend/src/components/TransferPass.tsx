@@ -2,6 +2,7 @@
 
 import { Clock3, LoaderCircle, Radio, TrainFront } from "lucide-react";
 import BufferChart from "@/components/BufferChart";
+import TransferTimeEstimate from "@/components/TransferTimeEstimate";
 import type { MonitoredTransfer } from "@/lib/journey";
 import { isTripActive } from "@/lib/journey";
 
@@ -75,6 +76,9 @@ export default function TransferPass({ transfer, index, isCheckingLive, onCheckL
             <p className="mt-0.5 break-words text-sm font-semibold text-[var(--text-primary)] [overflow-wrap:anywhere]">{trip.leg2_train}</p>
             <p className="mt-0.5 text-[11px] tabular-nums text-[var(--text-muted)]">{departureTime ? `Departs ${departureTime}` : "Train 2"}</p>
           </div>
+        </div>
+        <div className="mt-4 rounded-lg border border-[var(--hairline)] bg-[var(--subtle)] px-3 py-2">
+          <TransferTimeEstimate evaluation={evaluation} junction={trip.junction} />
         </div>
       </div>
 

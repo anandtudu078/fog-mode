@@ -28,6 +28,12 @@ FOG_EXTRA_MINUTES = {
     "dense": 8,
 }
 
+TRAVELER_TYPE_MULTIPLIERS = {
+    "solo": 1.0,
+    "luggage": 1.35,
+    "family": 1.6,
+}
+
 
 def parse_hhmm(value: Any) -> int:
     """Convert HH:MM to minutes since midnight, or accept an integer."""
@@ -134,12 +140,22 @@ def evaluate_trip(
     fog_density = str(trip.get("fog_density", "dense")).lower()
     nsg_tier = str(trip.get("nsg_tier", "NSG-1")).upper()
     profile = str(trip.get("traveler_profile", "solo")).lower()
+    traveler_type = str(trip.get("traveler_type", "solo")).strip().lower()
+    if traveler_type not in TRAVELER_TYPE_MULTIPLIERS:
+        traveler_type = "solo"
+    base_transfer_min = route_profile["base_transfer_min"]
+    transfer_time_min = int(
+        round(
+            base_transfer_min * TRAVELER_TYPE_MULTIPLIERS[traveler_type]
+        )
+    )
 
     baseline_walk = compute_walk_time(nsg_tier, profile, fog_density)
     predicted_cross_min = max(
         baseline_walk,
         platform_history["p85_crossing_min"],
         route_profile["base_platform_crossing_min"],
+        transfer_time_min,
     )
     walk_min = predicted_cross_min
     crowd_samples = int(crowd.get("sample_count", 0))
@@ -223,6 +239,9 @@ def evaluate_trip(
         "projected_final_delay": projected_final_delay,
         "recovery_credit_min": round(max(0, current_delay_min - projected_final_delay), 1),
         "required_transfer_min": required_transfer_min,
+        "traveler_type": traveler_type,
+        "base_transfer_min": base_transfer_min,
+        "transfer_time_min": transfer_time_min,
         "effective_margin": margin_min,
         "corridor_used": route_profile["corridor_used"],
         "historical_confidence": route_profile["historical_confidence"],

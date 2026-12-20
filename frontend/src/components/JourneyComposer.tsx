@@ -30,10 +30,15 @@ export interface JourneyLeg {
 export interface JourneyPlan {
   legs: JourneyLeg[];
   travelerProfile: "solo" | "heavy_luggage" | "family_elderly";
+  travelerType: "solo" | "luggage" | "family";
   nsgTier: "NSG-1" | "NSG-2" | "NSG-3" | "NSG-4+";
   alertEmail?: string;
   alertPhone?: string;
 }
+
+type StoredJourneyDraft = Omit<JourneyPlan, "travelerType"> & {
+  travelerType?: JourneyPlan["travelerType"];
+};
 
 interface JourneyComposerProps {
   isStarting: boolean;
@@ -55,9 +60,15 @@ const emptyLeg = (): JourneyLeg => ({
 
 const travelerOptions = [
   { value: "solo", label: "Solo", icon: UserRound },
-  { value: "heavy_luggage", label: "Luggage", icon: Luggage },
+  { value: "heavy_luggage", label: "Heavy luggage", icon: Luggage },
   { value: "family_elderly", label: "Family", icon: UsersRound },
 ] as const;
+
+function travelerTypeForProfile(profile: JourneyPlan["travelerProfile"]): JourneyPlan["travelerType"] {
+  if (profile === "heavy_luggage") return "luggage";
+  if (profile === "family_elderly") return "family";
+  return "solo";
+}
 
 type JourneyField = "from" | "to" | "train" | "departure" | "arrival";
 
@@ -102,12 +113,13 @@ function isJourneyLeg(value: unknown): value is JourneyLeg {
     && typeof value.lastAutofillKey === "string";
 }
 
-function isJourneyDraft(value: unknown): value is JourneyPlan {
+function isJourneyDraft(value: unknown): value is StoredJourneyDraft {
   return isRecord(value)
     && Array.isArray(value.legs)
     && value.legs.length > 0
     && value.legs.every(isJourneyLeg)
     && (value.travelerProfile === "solo" || value.travelerProfile === "heavy_luggage" || value.travelerProfile === "family_elderly")
+    && (value.travelerType === undefined || value.travelerType === "solo" || value.travelerType === "luggage" || value.travelerType === "family")
     && (value.nsgTier === "NSG-1" || value.nsgTier === "NSG-2" || value.nsgTier === "NSG-3" || value.nsgTier === "NSG-4+")
     && (value.alertEmail === undefined || typeof value.alertEmail === "string")
     && (value.alertPhone === undefined || typeof value.alertPhone === "string");
@@ -120,6 +132,7 @@ export function saveJourneyDraft(draft: JourneyPlan): void {
     const isBlank = draft.legs.length === 1
       && Object.values(draft.legs[0]).every((value) => value === "" || value === false || value === 0)
       && draft.travelerProfile === "solo"
+      && draft.travelerType === "solo"
       && draft.nsgTier === "NSG-1"
       && !draft.alertEmail
       && !draft.alertPhone;
@@ -141,7 +154,11 @@ function loadJourneyDraft(): JourneyPlan | null {
     const storedDraft = window.sessionStorage.getItem(JOURNEY_DRAFT_STORAGE_KEY);
     if (!storedDraft) return null;
     const parsedDraft: unknown = JSON.parse(storedDraft);
-    return isJourneyDraft(parsedDraft) ? parsedDraft : null;
+    if (!isJourneyDraft(parsedDraft)) return null;
+    return {
+      ...parsedDraft,
+      travelerType: parsedDraft.travelerType ?? travelerTypeForProfile(parsedDraft.travelerProfile),
+    };
   } catch {
     return null;
   }
@@ -227,7 +244,14 @@ export default function JourneyComposer({ isStarting, error, onStart }: JourneyC
 
   useEffect(() => {
     if (!isDraftLoaded) return;
-    saveJourneyDraft({ legs, travelerProfile, nsgTier, alertEmail, alertPhone });
+    saveJourneyDraft({
+      legs,
+      travelerProfile,
+      travelerType: travelerTypeForProfile(travelerProfile),
+      nsgTier,
+      alertEmail,
+      alertPhone,
+    });
   }, [legs, travelerProfile, nsgTier, alertEmail, alertPhone, isDraftLoaded]);
 
   function applySchedules(nextLegs: JourneyLeg[]): JourneyLeg[] {
@@ -308,10 +332,12 @@ export default function JourneyComposer({ isStarting, error, onStart }: JourneyC
 
     const normalizedEmail = alertEmail.trim().toLowerCase();
     const trimmedPhone = alertPhone.trim();
-    saveJourneyDraft({ legs, travelerProfile, nsgTier, alertEmail, alertPhone });
+    const travelerType = travelerTypeForProfile(travelerProfile);
+    saveJourneyDraft({ legs, travelerProfile, travelerType, nsgTier, alertEmail, alertPhone });
     onStart({
       legs,
       travelerProfile,
+      travelerType,
       nsgTier,
       ...(normalizedEmail ? { alertEmail: normalizedEmail } : {}),
       ...(trimmedPhone ? { alertPhone: trimmedPhone } : {}),

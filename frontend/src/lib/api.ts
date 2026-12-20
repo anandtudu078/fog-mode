@@ -10,6 +10,9 @@ export interface Trip {
   last_ping_age_min: number;
   fog_density: string;
   traveler_profile: string;
+  traveler_type?: TravelerType;
+  base_transfer_min?: number;
+  transfer_time_min?: number;
   active?: boolean;
   status?: TripEvaluation["status"];
   margin_min?: number;
@@ -18,6 +21,7 @@ export interface Trip {
 }
 
 export type TravelerProfile = "solo" | "heavy_luggage" | "family_elderly";
+export type TravelerType = "solo" | "luggage" | "family";
 
 export interface HistoricalComparison {
   matched_bucket_ids: string[];
@@ -106,6 +110,9 @@ export interface TripEvaluation {
   on_time_probability: number;
   comparison_summary: string;
   context_factors?: ContextFactors;
+  traveler_type: TravelerType;
+  base_transfer_min: number;
+  transfer_time_min: number;
 }
 
 export interface AlertSummary {
@@ -127,6 +134,7 @@ export interface CreateTripInput {
   leg1_arr: string;
   leg2_dep: string;
   traveler_profile: TravelerProfile;
+  traveler_type: TravelerType;
   alert_email?: string;
   alert_phone?: string;
   schedule_metadata?: {
@@ -153,6 +161,9 @@ export interface CreateTripResponse {
   corridor_used: string;
   projected_final_delay: number;
   historical_confidence: "High" | "Medium" | "Low";
+  traveler_type: TravelerType;
+  base_transfer_min: number;
+  transfer_time_min: number;
   request_id?: string;
 }
 
@@ -171,6 +182,9 @@ export interface TripStatusResponse {
   corridor_used: string;
   projected_final_delay: number;
   historical_confidence: "High" | "Medium" | "Low";
+  traveler_type: TravelerType;
+  base_transfer_min: number;
+  transfer_time_min: number;
   request_id?: string;
 }
 
@@ -179,6 +193,7 @@ export interface SimulateDelayInput {
   leg1_delay_min: number;
   last_ping_age_min: number;
   traveler_profile?: TravelerProfile;
+  traveler_type?: TravelerType;
 }
 
 export interface SimulateDelayResponse {
@@ -196,6 +211,9 @@ export interface SimulateDelayResponse {
   corridor_used: string;
   projected_final_delay: number;
   historical_confidence: "High" | "Medium" | "Low";
+  traveler_type: TravelerType;
+  base_transfer_min: number;
+  transfer_time_min: number;
   request_id?: string;
 }
 
@@ -206,6 +224,9 @@ export interface StopTripResponse {
   corridor_used?: string;
   projected_final_delay?: number;
   historical_confidence?: "High" | "Medium" | "Low";
+  traveler_type?: TravelerType;
+  base_transfer_min?: number;
+  transfer_time_min?: number;
   alert_summary?: AlertSummary;
   rescue_url?: string;
   request_id?: string;

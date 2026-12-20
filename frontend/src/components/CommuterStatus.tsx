@@ -6,6 +6,7 @@ import CatchProbabilityGauge from "@/components/CatchProbabilityGauge";
 import HonestDataBadge from "@/components/HonestDataBadge";
 import PlanBAlternatives from "@/components/PlanBAlternatives";
 import ShareDelayDialog from "@/components/ShareDelayDialog";
+import TransferTimeEstimate from "@/components/TransferTimeEstimate";
 import TransferTimeline from "@/components/TransferTimeline";
 import WhatIfDelay from "@/components/WhatIfDelay";
 import { isTripActive } from "@/lib/journey";
@@ -74,6 +75,9 @@ export default function CommuterStatus({
       <p className="mt-1 break-words text-[11px] leading-5 text-[var(--text-muted)] [overflow-wrap:anywhere]">
         Profile {evaluation.corridor_used} · recovery credit {evaluation.recovery_credit_min} min · {evaluation.historical_confidence} match confidence · curated estimate
       </p>
+      <div className="mt-3 rounded-lg border border-[var(--hairline)] bg-[var(--subtle)] px-3 py-2">
+        <TransferTimeEstimate evaluation={evaluation} junction={trip.junction} />
+      </div>
 
       <div className="mt-5 space-y-3">
         <TransferTimeline transfer={transfer} />

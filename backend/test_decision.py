@@ -177,3 +177,48 @@ def test_unknown_train_uses_junction_platform_baseline():
 
     assert result["corridor_used"] == "DELHI_PATNA_HWH"
     assert result["chart_breakdown"]["predicted_cross_mins"] >= 24
+
+
+def test_traveler_type_scales_junction_transfer_time():
+    estimates = [
+        evaluate_trip(sample_trip(junction="ZZZ", traveler_type=traveler_type))
+        for traveler_type in ("solo", "luggage", "family")
+    ]
+
+    assert [estimate["traveler_type"] for estimate in estimates] == [
+        "solo", "luggage", "family"
+    ]
+    assert [estimate["transfer_time_min"] for estimate in estimates] == [12, 16, 19]
+    assert estimates[0]["transfer_time_min"] < estimates[1]["transfer_time_min"]
+    assert estimates[1]["transfer_time_min"] < estimates[2]["transfer_time_min"]
+
+
+def test_family_transfer_time_can_turn_green_connection_amber(monkeypatch):
+    monkeypatch.setattr(
+        "decision_engine.platform_history_for_trip",
+        lambda trip: {
+            "station_code": "ZZZ",
+            "nsg_tier": "NSG-4+",
+            "luggage_or_family": False,
+            "p50_crossing_min": 0,
+            "p85_crossing_min": 0,
+            "sample_count": 0,
+            "source": "test",
+        },
+    )
+    common = {
+        "junction": "ZZZ",
+        "nsg_tier": "NSG-4+",
+        "leg1_arr_min": 600,
+        "leg2_dep_min": 643,
+        "leg1_delay_min": 0,
+        "fog_density": "clear",
+        "traveler_profile": "solo",
+    }
+
+    solo = evaluate_trip(sample_trip(**common, traveler_type="solo"))
+    family = evaluate_trip(sample_trip(**common, traveler_type="family"))
+
+    assert solo["status"] == "GREEN"
+    assert family["status"] == "AMBER"
+    assert family["margin_min"] < solo["margin_min"]

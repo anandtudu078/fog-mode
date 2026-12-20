@@ -63,6 +63,9 @@ def _historical_fields(evaluation: dict[str, Any]) -> dict[str, Any]:
         "corridor_used": evaluation["corridor_used"],
         "projected_final_delay": evaluation["projected_final_delay"],
         "historical_confidence": evaluation["historical_confidence"],
+        "traveler_type": evaluation["traveler_type"],
+        "base_transfer_min": evaluation["base_transfer_min"],
+        "transfer_time_min": evaluation["transfer_time_min"],
     }
 
 
@@ -151,6 +154,10 @@ def handle_create_trip(body: dict[str, Any]) -> dict[str, Any]:
     if contact_error:
         return response(400, {"error": contact_error})
 
+    traveler_type = str(body.get("traveler_type", "solo")).strip().lower()
+    if traveler_type not in ("solo", "luggage", "family"):
+        return response(400, {"error": "traveler_type must be solo, luggage, or family."})
+
     now = int(time.time())
     trip_id = str(body.get("trip_id") or uuid.uuid4())
     sms_enabled = _sms_enabled()
@@ -171,6 +178,7 @@ def handle_create_trip(body: dict[str, Any]) -> dict[str, Any]:
         "last_ping_age_min": int(body.get("last_ping_age_min", 0)),
         "fog_density": str(body.get("fog_density", "dense")).lower(),
         "traveler_profile": str(body.get("traveler_profile", "solo")).lower(),
+        "traveler_type": traveler_type,
         "active": True,
         "created_at": now,
         "expires_at": now + 86400,
@@ -260,6 +268,7 @@ def handle_get_status(query_params: dict[str, Any] | None) -> dict[str, Any]:
     trip = get_trip(str(trip_id))
     if not trip:
         return response(404, {"error": f"Trip {trip_id} not found."})
+    trip.setdefault("traveler_type", "solo")
 
     hist_ctx = load_historical_context(trip["leg1_train"], trip["junction"])
     data_source = "dynamodb_stored"
@@ -344,10 +353,16 @@ def handle_simulate_delay(body: dict[str, Any]) -> dict[str, Any]:
     ).lower()
     if new_profile not in ("solo", "heavy_luggage", "family_elderly"):
         return response(400, {"error": "traveler_profile must be solo, heavy_luggage, or family_elderly."})
+    new_traveler_type = str(
+        body.get("traveler_type", trip.get("traveler_type", "solo"))
+    ).strip().lower()
+    if new_traveler_type not in ("solo", "luggage", "family"):
+        return response(400, {"error": "traveler_type must be solo, luggage, or family."})
     trip["leg1_delay_min"] = new_delay
     trip["last_ping_age_min"] = new_ping_age
     trip["fog_density"] = new_fog
     trip["traveler_profile"] = new_profile
+    trip["traveler_type"] = new_traveler_type
 
     hist_ctx = load_historical_context(trip["leg1_train"], trip["junction"])
     eval_result = evaluate_trip(trip, hist_ctx)
@@ -360,10 +375,12 @@ def handle_simulate_delay(body: dict[str, Any]) -> dict[str, Any]:
         last_ping_age_min=new_ping_age,
         fog_density=new_fog,
         traveler_profile=new_profile,
+        traveler_type=new_traveler_type,
     )
     trip["status"] = new_status
     trip["margin_min"] = eval_result["margin_min"]
     trip["traveler_profile"] = new_profile
+    trip["traveler_type"] = new_traveler_type
     alert_sent = _dispatch_and_store_alerts(
         str(trip_id), old_alert_state, new_status, trip, eval_result
     )
