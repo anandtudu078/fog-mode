@@ -120,7 +120,7 @@ export default function SharedTripView({ tripId }: SharedTripViewProps) {
 
   return (
     <div className="flex min-h-screen w-full min-w-0 flex-col overflow-x-hidden bg-[var(--canvas)] text-[var(--text-primary)]">
-      <Header compact />
+      <Header />
       <main id="main" className="mx-auto w-full min-w-0 max-w-4xl flex-1 px-4 pb-10 pt-6 sm:px-8 sm:pt-9">
         <Link href="/" className="inline-flex min-h-11 items-center gap-2 rounded-lg px-2 text-sm font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
           <ArrowLeft size={16} aria-hidden="true" /> Fog Mode home

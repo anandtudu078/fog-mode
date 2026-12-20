@@ -334,7 +334,7 @@ export default function FogModeExperience() {
         }}
       />
       <div className="relative z-10 flex min-h-screen w-full min-w-0 flex-col">
-        <Header compact={activeScreen === "active"} />
+        <Header />
 
         <main id="main" className="mx-auto w-full min-w-0 max-w-6xl flex-1 px-4 pb-10 pt-6 sm:px-8 sm:pt-9">
           {activeScreen === "plan" ? (
