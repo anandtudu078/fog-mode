@@ -5,6 +5,7 @@ import AutocompleteField from "@/components/AutocompleteField";
 import type { AutocompleteOption } from "@/components/AutocompleteField";
 import type { RailRadarTrain } from "@/lib/api";
 import type { TrainEntry } from "@/lib/autocompleteData";
+import { normalizeTrainIdentity } from "@/lib/journeyValidation";
 import { normalizeStation } from "@/lib/trainSchedules";
 
 interface TrainAutocompleteProps {
@@ -20,6 +21,7 @@ interface TrainAutocompleteProps {
   lookupDate?: string;
   lookupMessage?: string | null;
   onLiveTrainSelect?: (train: RailRadarTrain) => void;
+  excludedTrainIdentities?: string[];
   error?: string;
 }
 
@@ -53,10 +55,12 @@ export default function TrainAutocomplete({
   lookupDate,
   lookupMessage,
   onLiveTrainSelect,
+  excludedTrainIdentities = [],
   error,
 }: TrainAutocompleteProps) {
   const options = useMemo<AutocompleteOption[]>(() => {
     const query = searchText(value);
+    const excluded = new Set(excludedTrainIdentities);
     const normalizedOrigin = origin ? normalizeStation(origin) : "";
     const normalizedDestination = destination ? normalizeStation(destination) : "";
     const liveOptions = liveTrains
@@ -75,7 +79,8 @@ export default function TrainAutocomplete({
         value: `${train.train_number} · ${train.train_name}`,
         label: `${train.train_number} — ${train.train_name}`,
         detail: `${train.departs || "--:--"} → ${train.arrives || "--:--"} · ${train.live_status}`,
-      }));
+      }))
+      .filter((option) => !excluded.has(normalizeTrainIdentity(option.value)));
     const liveValues = new Set(liveOptions.map((option) => option.value));
     const sampleOptions = trains
       .flatMap((train) => {
@@ -99,10 +104,10 @@ export default function TrainAutocomplete({
         label: `${train.number} — ${train.name}`,
         detail: `${train.source} → ${train.destination} · sample schedule`,
       }))
-      .filter((option) => !liveValues.has(option.value));
+      .filter((option) => !liveValues.has(option.value) && !excluded.has(normalizeTrainIdentity(option.value)));
 
     return [...liveOptions, ...sampleOptions].slice(0, 8);
-  }, [destination, liveTrains, origin, trains, value]);
+  }, [destination, excludedTrainIdentities, liveTrains, origin, trains, value]);
 
   const suggestionHint = lookupLoading
     ? `Finding trains for ${lookupDate ?? "your travel date"}…`

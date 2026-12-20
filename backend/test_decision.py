@@ -1,6 +1,9 @@
+import importlib
 import io
 import json
+import sys
 import urllib.error
+from types import ModuleType, SimpleNamespace
 
 import pytest
 
@@ -108,6 +111,65 @@ def test_stopped_trip_has_no_live_reach_estimate():
     assert result["status"] == "STOPPED"
     assert result["reach_probability_pct"] == 0
     assert "ended" in result["action"].lower()
+
+
+def _lambda_function_for_validation(monkeypatch):
+    monkeypatch.setenv("TABLE_NAME", "fog_trips_test")
+    if "lambda_function" not in sys.modules:
+        boto3_stub = ModuleType("boto3")
+        boto3_stub.resource = lambda *_args, **_kwargs: SimpleNamespace(
+            Table=lambda *_table_args: object()
+        )
+        monkeypatch.setitem(sys.modules, "boto3", boto3_stub)
+    return importlib.import_module("lambda_function")
+
+
+def test_post_trip_rejects_self_loop_station_names_and_codes(monkeypatch):
+    app = _lambda_function_for_validation(monkeypatch)
+
+    result = app.handle_create_trip({
+        "leg1_train": "12301",
+        "leg2_train": "12952",
+        "route_legs": [
+            {"from": " New Delhi (NDLS) ", "to": "ndls", "train_number": "12301"},
+            {"from": "NDLS", "to": "Mumbai (MMCT)", "train_number": "12952"},
+        ],
+    })
+
+    assert result["statusCode"] == 400
+    assert "different stations" in json.loads(result["body"])["error"]
+
+
+def test_post_trip_rejects_repeated_station_in_route_legs(monkeypatch):
+    app = _lambda_function_for_validation(monkeypatch)
+
+    result = app.handle_create_trip({
+        "leg1_train": "12301",
+        "leg2_train": "12952",
+        "route_legs": [
+            {"from": "Howrah Junction (HWH)", "to": "New Delhi (NDLS)", "train_number": "12301"},
+            {"from": "NDLS", "to": "HWH", "train_number": "12952"},
+        ],
+    })
+
+    assert result["statusCode"] == 400
+    assert "repeats a station" in json.loads(result["body"])["error"]
+
+
+def test_post_trip_rejects_duplicate_train_numbers_across_route_legs(monkeypatch):
+    app = _lambda_function_for_validation(monkeypatch)
+
+    result = app.handle_create_trip({
+        "leg1_train": "12301",
+        "leg2_train": "12952",
+        "route_legs": [
+            {"from": "HWH", "to": "NDLS", "train_number": "12301"},
+            {"from": "NDLS", "to": "PNBE", "train_number": "12301 — Express"},
+        ],
+    })
+
+    assert result["statusCode"] == 400
+    assert "selected more than once" in json.loads(result["body"])["error"]
 
 
 def test_historical_profile_catalog_has_required_size_and_corridors():

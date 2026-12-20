@@ -33,6 +33,7 @@ from repository import (
     update_alert_state,
     update_trip_status,
 )
+from route_validation import validate_route
 from weather import fetch_junction_weather
 
 
@@ -217,6 +218,10 @@ def _dispatch_and_store_alerts(
 
 
 def handle_create_trip(body: dict[str, Any]) -> dict[str, Any]:
+    route_error = validate_route(body)
+    if route_error:
+        return response(400, {"error": route_error})
+
     alert_email, alert_phone, contact_error = _contact_fields(body)
     if contact_error:
         return response(400, {"error": contact_error})

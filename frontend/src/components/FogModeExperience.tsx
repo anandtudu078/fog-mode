@@ -87,6 +87,11 @@ export default function FogModeExperience() {
           nsg_tier: plan.nsgTier,
           leg1_train: arrivingLeg.train.trim(),
           leg2_train: connectingLeg.train.trim(),
+          route_legs: plan.legs.map((leg) => ({
+            from: leg.from.trim(),
+            to: leg.to.trim(),
+            train_number: leg.train.trim(),
+          })),
           leg1_arr: arrivingLeg.arrival,
           leg2_dep: connectingLeg.departure,
           traveler_profile: plan.travelerProfile,

@@ -157,6 +157,11 @@ export interface CreateTripInput {
   nsg_tier: string;
   leg1_train: string;
   leg2_train: string;
+  route_legs?: Array<{
+    from: string;
+    to: string;
+    train_number: string;
+  }>;
   leg1_arr: string;
   leg2_dep: string;
   traveler_profile: TravelerProfile;

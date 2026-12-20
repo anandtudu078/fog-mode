@@ -9,6 +9,7 @@ import StationAutocomplete from "@/components/StationAutocomplete";
 import TrainAutocomplete from "@/components/TrainAutocomplete";
 import { FALLBACK_AUTOCOMPLETE_DATA, loadAutocompleteData } from "@/lib/autocompleteData";
 import type { AutocompleteData } from "@/lib/autocompleteData";
+import { getJourneyRouteIssues, normalizeTrainIdentity } from "@/lib/journeyValidation";
 import {
   applyScheduleAutofill,
   inferArrivesDayOffset,
@@ -261,6 +262,8 @@ export default function JourneyComposer({ isStarting, error, onStart }: JourneyC
   const [isAlertDeliveryOpen, setIsAlertDeliveryOpen] = useState(false);
   const [autocompleteData, setAutocompleteData] = useState<AutocompleteData>(FALLBACK_AUTOCOMPLETE_DATA);
   const [liveTrainLookups, setLiveTrainLookups] = useState<Record<string, TrainLookupState>>({});
+  const routeIssues = getJourneyRouteIssues(legs, autocompleteData.stations);
+  const routeErrors = new Map(routeIssues.map((issue) => [fieldErrorId(issue.legIndex, issue.field), issue.message]));
   const routeLookupSignature = JSON.stringify(legs.map(({ from, to }) => ({ from, to })));
   const canAddLeg = Boolean(legs.at(-1)?.to.trim());
 
@@ -474,7 +477,7 @@ export default function JourneyComposer({ isStarting, error, onStart }: JourneyC
     if (alertPhone.trim() && !isValidAlertPhone(alertPhone)) errors["alert-phone-error"] = "Enter a valid phone number, including its country code if needed.";
     setFieldErrors(errors);
     if (errors["alert-email-error"] || errors["alert-phone-error"]) setIsAlertDeliveryOpen(true);
-    if (Object.keys(errors).length > 0) return;
+    if (Object.keys(errors).length > 0 || routeIssues.length > 0) return;
 
     const normalizedEmail = alertEmail.trim().toLowerCase();
     const trimmedPhone = alertPhone.trim();
@@ -594,13 +597,19 @@ export default function JourneyComposer({ isStarting, error, onStart }: JourneyC
         <div className="space-y-4">
           {legs.map((leg, index) => {
             const resolution = resolveTrainSchedule(leg);
+            const excludedTrainIdentities = legs
+              .filter((_, legIndex) => legIndex !== index)
+              .map((otherLeg) => normalizeTrainIdentity(otherLeg.train))
+              .filter(Boolean);
+            const excludedTrainSet = new Set(excludedTrainIdentities);
             const fromCode = stationCodeFor(leg.from, autocompleteData.stations);
             const toCode = stationCodeFor(leg.to, autocompleteData.stations);
             const lookup = fromCode && toCode
               ? liveTrainLookups[trainLookupKey(index, fromCode, toCode, journeyDate)]
               : undefined;
             const candidateSchedules = resolution.candidates.filter((schedule) =>
-              index === 0 || normalizeStation(leg.from) === normalizeStation(schedule.from),
+              (index === 0 || normalizeStation(leg.from) === normalizeStation(schedule.from))
+              && !excludedTrainSet.has(normalizeTrainIdentity(schedule.trainNumber)),
             );
             return (
               <div key={index} className="min-w-0">
@@ -614,7 +623,7 @@ export default function JourneyComposer({ isStarting, error, onStart }: JourneyC
                       onChange={(value) => updateLeg(index, "from", value)}
                       stations={autocompleteData.stations}
                       placeholder="Station name or code"
-                      error={fieldErrors[fieldErrorId(index, "from")]}
+                      error={fieldErrors[fieldErrorId(index, "from")] ?? routeErrors.get(fieldErrorId(index, "from"))}
                     />
                     <StationAutocomplete
                       id={`leg-${index + 1}-to`}
@@ -623,7 +632,7 @@ export default function JourneyComposer({ isStarting, error, onStart }: JourneyC
                       onChange={(value) => updateLeg(index, "to", value)}
                       stations={autocompleteData.stations}
                       placeholder="Station name or code"
-                      error={fieldErrors[fieldErrorId(index, "to")]}
+                      error={fieldErrors[fieldErrorId(index, "to")] ?? routeErrors.get(fieldErrorId(index, "to"))}
                     />
                     <TrainAutocomplete
                       id={`leg-${index + 1}-train`}
@@ -638,7 +647,8 @@ export default function JourneyComposer({ isStarting, error, onStart }: JourneyC
                       lookupDate={journeyDate}
                       lookupMessage={lookup?.message}
                       onLiveTrainSelect={(train) => chooseLiveTrain(index, train)}
-                      error={fieldErrors[fieldErrorId(index, "train")]}
+                      excludedTrainIdentities={excludedTrainIdentities}
+                      error={fieldErrors[fieldErrorId(index, "train")] ?? routeErrors.get(fieldErrorId(index, "train"))}
                     />
                     {!leg.selectedTrainName && resolution.candidates.length > 1 && candidateSchedules.length > 0 ? (
                       <div className="sm:col-span-2" aria-label={`Choose a direction for leg ${index + 1}`}>
