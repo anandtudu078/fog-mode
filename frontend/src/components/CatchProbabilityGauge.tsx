@@ -20,7 +20,7 @@ export default function CatchProbabilityGauge({ evaluation }: CatchProbabilityGa
 
   return (
     <div
-      className="relative grid size-[104px] shrink-0 place-items-center rounded-full"
+      className="relative grid size-28 shrink-0 place-items-center rounded-full"
       style={{ boxShadow: `0 6px 18px color-mix(in srgb, ${color} 24%, transparent)` }}
       role="img"
       aria-label={isStopped ? "Monitoring ended; no live catch estimate" : `${percentage}% estimated chance of making the connection`}
@@ -44,10 +44,10 @@ export default function CatchProbabilityGauge({ evaluation }: CatchProbabilityGa
       </svg>
       <span className="absolute inset-[10px] rounded-full opacity-[0.08]" style={{ backgroundColor: color }} aria-hidden="true" />
       <span className="relative z-10 text-center">
-        <span className="block text-2xl font-bold leading-none tabular-nums tracking-[-0.05em] text-[var(--text-primary)]">
+        <span className="block text-3xl font-bold leading-none tabular-nums tracking-[-0.05em] text-[var(--text-primary)]">
           {isStopped ? "—" : `${percentage}%`}
         </span>
-        <span className="mt-2 block text-[10px] font-medium text-[var(--text-muted)]">{isStopped ? "ended" : "catch chance"}</span>
+      <span className="mt-2 block text-[11px] font-semibold text-[var(--text-secondary)]">{isStopped ? "ended" : "catch chance"}</span>
       </span>
     </div>
   );

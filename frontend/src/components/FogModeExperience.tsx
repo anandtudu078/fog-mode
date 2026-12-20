@@ -341,54 +341,56 @@ export default function FogModeExperience() {
             <JourneyComposer isStarting={isStarting} error={pageError} onStart={startMonitoring} />
           ) : (
           <section className="mx-auto max-w-4xl">
-            <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-              <button type="button" onClick={planAnotherJourney} className="inline-flex min-h-11 items-center gap-2 rounded-lg px-2 text-sm font-medium text-[var(--text-secondary)] transition hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]">
-                <ArrowLeft size={16} aria-hidden="true" /> New journey
-              </button>
-              <div className="flex flex-wrap items-center justify-end gap-2">
-                <button type="button" onClick={stopMonitoring} disabled={isStopping || activeCount === 0} className="secondary-button min-h-11">
-                  {isStopping ? <LoaderCircle size={15} className="animate-spin" aria-hidden="true" /> : null}
-                  Stop monitoring
+            <section className="mb-6 rounded-2xl border border-white/90 bg-white/85 p-4 shadow-[0_12px_36px_rgb(15_23_42/8%)] backdrop-blur-md sm:p-5">
+              <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+                <button type="button" onClick={planAnotherJourney} className="inline-flex min-h-11 items-center gap-2 rounded-lg px-2 text-sm font-semibold text-slate-800 transition hover:text-slate-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]">
+                  <ArrowLeft size={16} aria-hidden="true" /> New journey
                 </button>
-              </div>
-            </div>
-
-            <div className="mb-7 flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
-              <div className="min-w-0">
-                <p className="eyebrow">The journey ahead</p>
-                <h1 className="mt-2 text-3xl font-semibold tracking-[-0.045em] text-[var(--text-primary)] sm:text-[38px]">Your connections</h1>
-                <p className="mt-2 break-words text-sm text-[var(--text-secondary)] [overflow-wrap:anywhere]">{journeyRoute}</p>
-              </div>
-            </div>
-
-            {pageError ? <p role="alert" className="error-banner mb-4">{pageError}</p> : null}
-            {transfers.some(({ emailConfirmationSent }) => emailConfirmationSent) ? (
-              <p role="status" className="mb-4 rounded-xl border border-[var(--hairline)] bg-[var(--surface)] px-4 py-3 text-sm leading-6 text-[var(--text-secondary)]">
-                Check your inbox and click &apos;Confirm subscription&apos; from AWS Notifications to activate AMBER/RED email alerts for this trip.
-              </p>
-            ) : null}
-            <fieldset className="mb-5">
-              <legend className="field-label">Traveling as</legend>
-              <div className="mt-2 grid grid-cols-3 gap-2" role="group" aria-label="Traveler profile">
-                {([
-                  ["solo", "Solo"],
-                  ["heavy_luggage", "Luggage"],
-                  ["family_elderly", "Family"],
-                ] as const).map(([profile, label]) => (
-                  <button
-                    key={profile}
-                    type="button"
-                    aria-pressed={travelerProfile === profile}
-                    disabled={isUpdatingProfile || activeCount === 0}
-                    onClick={() => changeTravelerProfile(profile)}
-                    className="segmented-choice min-h-11 min-w-0"
-                  >
-                    {label}
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  <button type="button" onClick={stopMonitoring} disabled={isStopping || activeCount === 0} className="secondary-button min-h-11">
+                    {isStopping ? <LoaderCircle size={15} className="animate-spin" aria-hidden="true" /> : null}
+                    Stop monitoring
                   </button>
-                ))}
+                </div>
               </div>
-              {isUpdatingProfile ? <p className="mt-2 text-xs text-[var(--text-secondary)]">Updating connection estimates…</p> : null}
-            </fieldset>
+
+              <div className="mb-5 flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
+                <div className="min-w-0">
+                  <p className="text-[11px] font-bold uppercase tracking-[0.17em] text-slate-700">The journey ahead</p>
+                  <h1 className="mt-2 text-3xl font-bold tracking-[-0.045em] text-slate-950 sm:text-[38px]">Your connections</h1>
+                  <p className="mt-2 break-words text-sm font-semibold text-slate-800 [overflow-wrap:anywhere]">{journeyRoute}</p>
+                </div>
+              </div>
+
+              {pageError ? <p role="alert" className="error-banner mb-4">{pageError}</p> : null}
+              {transfers.some(({ emailConfirmationSent }) => emailConfirmationSent) ? (
+                <p role="status" className="mb-4 rounded-xl border border-[var(--hairline)] bg-[var(--surface)] px-4 py-3 text-sm leading-6 text-[var(--text-secondary)]">
+                  Check your inbox and click &apos;Confirm subscription&apos; from AWS Notifications to activate AMBER/RED email alerts for this trip.
+                </p>
+              ) : null}
+              <fieldset>
+                <legend className="field-label font-bold text-slate-800">Traveling as</legend>
+                <div className="mt-2 grid grid-cols-3 gap-2" role="group" aria-label="Traveler profile">
+                  {([
+                    ["solo", "Solo"],
+                    ["heavy_luggage", "Luggage"],
+                    ["family_elderly", "Family"],
+                  ] as const).map(([profile, label]) => (
+                    <button
+                      key={profile}
+                      type="button"
+                      aria-pressed={travelerProfile === profile}
+                      disabled={isUpdatingProfile || activeCount === 0}
+                      onClick={() => changeTravelerProfile(profile)}
+                      className="segmented-choice min-h-11 min-w-0"
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                {isUpdatingProfile ? <p className="mt-2 text-xs text-[var(--text-secondary)]">Updating connection estimates…</p> : null}
+              </fieldset>
+            </section>
             <div className="space-y-4">
               {transfers.map((transfer, index) => (
                 <CommuterStatus
