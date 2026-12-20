@@ -36,13 +36,13 @@ export interface JourneyPlan {
   travelerProfile: "solo" | "heavy_luggage" | "family_elderly";
   travelerType: "solo" | "luggage" | "family";
   nsgTier: "NSG-1" | "NSG-2" | "NSG-3" | "NSG-4+";
-  alertEmail?: string;
-  alertPhone?: string;
+  alertEmail: string;
 }
 
-type StoredJourneyDraft = Omit<JourneyPlan, "travelerType" | "journeyDate"> & {
+type StoredJourneyDraft = Omit<JourneyPlan, "travelerType" | "journeyDate" | "alertEmail"> & {
   travelerType?: JourneyPlan["travelerType"];
   journeyDate?: string;
+  alertEmail?: string;
 };
 
 interface TrainLookupState {
@@ -88,19 +88,6 @@ function fieldErrorId(index: number, field: JourneyField): string {
 function isValidAlertEmail(value: string): boolean {
   const email = value.trim();
   return email.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
-}
-
-function isValidAlertPhone(value: string): boolean {
-  const phone = value.trim();
-  if (!phone) return true;
-  if (/[^\d+().\-\s]/.test(phone) || (phone.match(/\+/g) ?? []).length > 1) return false;
-  if (phone.includes("+") && !phone.startsWith("+")) return false;
-
-  const digits = phone.replace(/\D/g, "");
-  if (digits.length === 10 && "6789".includes(digits[0])) return true;
-  if (digits.length === 11 && digits.startsWith("0") && "6789".includes(digits[1])) return true;
-  if (digits.length === 12 && digits.startsWith("91") && "6789".includes(digits[2])) return true;
-  return phone.startsWith("+") && digits.length >= 8 && digits.length <= 15 && digits[0] !== "0";
 }
 
 const JOURNEY_DRAFT_STORAGE_KEY = "fog_mode_journey_draft_v1";
@@ -179,7 +166,6 @@ function isJourneyDraft(value: unknown): value is StoredJourneyDraft {
     && (value.travelerType === undefined || value.travelerType === "solo" || value.travelerType === "luggage" || value.travelerType === "family")
     && (value.nsgTier === "NSG-1" || value.nsgTier === "NSG-2" || value.nsgTier === "NSG-3" || value.nsgTier === "NSG-4+")
     && (value.alertEmail === undefined || typeof value.alertEmail === "string")
-    && (value.alertPhone === undefined || typeof value.alertPhone === "string")
     && (value.journeyDate === undefined || typeof value.journeyDate === "string");
 }
 
@@ -193,8 +179,7 @@ export function saveJourneyDraft(draft: JourneyPlan): void {
       && draft.travelerProfile === "solo"
       && draft.travelerType === "solo"
       && draft.nsgTier === "NSG-1"
-      && !draft.alertEmail
-      && !draft.alertPhone;
+      && !draft.alertEmail;
     if (isBlank) {
       window.sessionStorage.removeItem(JOURNEY_DRAFT_STORAGE_KEY);
       return;
@@ -216,6 +201,7 @@ function loadJourneyDraft(): JourneyPlan | null {
     if (!isJourneyDraft(parsedDraft)) return null;
     return {
       ...parsedDraft,
+      alertEmail: parsedDraft.alertEmail ?? "",
       journeyDate: parsedDraft.journeyDate ?? indiaToday(),
       travelerType: parsedDraft.travelerType ?? travelerTypeForProfile(parsedDraft.travelerProfile),
     };
@@ -272,10 +258,9 @@ export default function JourneyComposer({ isStarting, error, onStart }: JourneyC
   const [travelerProfile, setTravelerProfile] = useState<JourneyPlan["travelerProfile"]>("solo");
   const [nsgTier, setNsgTier] = useState<JourneyPlan["nsgTier"]>("NSG-1");
   const [alertEmail, setAlertEmail] = useState("");
-  const [alertPhone, setAlertPhone] = useState("");
   const [isDraftLoaded, setIsDraftLoaded] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
-  const [isAlertDeliveryOpen, setIsAlertDeliveryOpen] = useState(false);
+  const [isAlertDeliveryOpen, setIsAlertDeliveryOpen] = useState(true);
   const [autocompleteData, setAutocompleteData] = useState<AutocompleteData>(FALLBACK_AUTOCOMPLETE_DATA);
   const [liveTrainLookups, setLiveTrainLookups] = useState<Record<string, TrainLookupState>>({});
   const routeIssues = getJourneyRouteIssues(legs, autocompleteData.stations);
@@ -303,7 +288,6 @@ export default function JourneyComposer({ isStarting, error, onStart }: JourneyC
       setTravelerProfile(draft.travelerProfile);
       setNsgTier(draft.nsgTier);
       setAlertEmail(draft.alertEmail ?? "");
-      setAlertPhone(draft.alertPhone ?? "");
     } else {
       setJourneyDate(indiaToday());
     }
@@ -319,9 +303,8 @@ export default function JourneyComposer({ isStarting, error, onStart }: JourneyC
       travelerType: travelerTypeForProfile(travelerProfile),
       nsgTier,
       alertEmail,
-      alertPhone,
     });
-  }, [legs, journeyDate, travelerProfile, nsgTier, alertEmail, alertPhone, isDraftLoaded]);
+  }, [legs, journeyDate, travelerProfile, nsgTier, alertEmail, isDraftLoaded]);
 
   useEffect(() => {
     if (!isDraftLoaded || !journeyDate) return;
@@ -477,24 +460,22 @@ export default function JourneyComposer({ isStarting, error, onStart }: JourneyC
       if (!leg.arrival) errors[fieldErrorId(index, "arrival")] = "Add the arrival time.";
       else if (!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(leg.arrival)) errors[fieldErrorId(index, "arrival")] = "Enter a valid arrival time.";
     });
-    if (alertEmail.trim() && !isValidAlertEmail(alertEmail)) errors["alert-email-error"] = "Enter a valid email address.";
-    if (alertPhone.trim() && !isValidAlertPhone(alertPhone)) errors["alert-phone-error"] = "Enter a valid phone number, including its country code if needed.";
+    if (!alertEmail.trim()) errors["alert-email-error"] = "Enter your alert email address.";
+    else if (!isValidAlertEmail(alertEmail)) errors["alert-email-error"] = "Enter a valid email address.";
     setFieldErrors(errors);
-    if (errors["alert-email-error"] || errors["alert-phone-error"]) setIsAlertDeliveryOpen(true);
+    if (errors["alert-email-error"]) setIsAlertDeliveryOpen(true);
     if (Object.keys(errors).length > 0 || routeIssues.length > 0) return;
 
     const normalizedEmail = alertEmail.trim().toLowerCase();
-    const trimmedPhone = alertPhone.trim();
     const travelerType = travelerTypeForProfile(travelerProfile);
-    saveJourneyDraft({ legs, journeyDate, travelerProfile, travelerType, nsgTier, alertEmail, alertPhone });
+    saveJourneyDraft({ legs, journeyDate, travelerProfile, travelerType, nsgTier, alertEmail });
     onStart({
       legs,
       journeyDate,
       travelerProfile,
       travelerType,
       nsgTier,
-      ...(normalizedEmail ? { alertEmail: normalizedEmail } : {}),
-      ...(trimmedPhone ? { alertPhone: trimmedPhone } : {}),
+      alertEmail: normalizedEmail,
     });
   }
 
@@ -515,7 +496,6 @@ export default function JourneyComposer({ isStarting, error, onStart }: JourneyC
     setTravelerProfile("solo");
     setNsgTier("NSG-1");
     setAlertEmail("");
-    setAlertPhone("");
     setFieldErrors({});
     clearJourneyDraft();
   }
@@ -745,21 +725,22 @@ export default function JourneyComposer({ isStarting, error, onStart }: JourneyC
           onToggle={(event) => setIsAlertDeliveryOpen(event.currentTarget.open)}
         >
           <summary className="drawer-summary min-h-12 cursor-pointer px-4 py-3 text-xs">
-            <span>Alert delivery (optional)</span>
+            <span>Alert delivery (required)</span>
             <span className="flex items-center gap-2 text-[11px] font-normal text-[var(--text-muted)]">
-              Email or mobile alerts <ChevronDown size={15} className="transition group-open:rotate-180" aria-hidden="true" />
+              Email alerts <ChevronDown size={15} className="transition group-open:rotate-180" aria-hidden="true" />
             </span>
           </summary>
           <div className="border-t border-[var(--hairline)] bg-[var(--subtle)]/60 p-4 sm:p-5">
             <p className="text-[11px] leading-5 text-[var(--text-secondary)]">
-              Optional: 1-tap SNS email confirmation for AMBER/RED changes. India +91 SMS stays deferred pending TRAI DLT setup; you can also share the /trip/&lt;id&gt; link.
+              Required: 1-tap AWS SNS email confirmation for AMBER/RED connection status changes.
             </p>
-            <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            <div className="mt-3 grid gap-3">
               <label className="min-w-0">
                 <span className="field-label">Alert email</span>
                 <input
                   id="alert-email"
                   type="email"
+                  required
                   autoComplete="email"
                   placeholder="you@example.com"
                   value={alertEmail}
@@ -772,24 +753,6 @@ export default function JourneyComposer({ isStarting, error, onStart }: JourneyC
                   className="field-input min-h-11"
                 />
                 {fieldErrors["alert-email-error"] ? <span id="alert-email-error" role="alert" className="mt-1 block text-[11px] text-[var(--red)]">{fieldErrors["alert-email-error"]}</span> : null}
-              </label>
-              <label className="min-w-0">
-                <span className="field-label">Mobile number (SMS)</span>
-                <input
-                  id="alert-phone"
-                  type="tel"
-                  autoComplete="tel"
-                  placeholder="+9198XXXXXXXX"
-                  value={alertPhone}
-                  aria-invalid={Boolean(fieldErrors["alert-phone-error"])}
-                  aria-describedby={fieldErrors["alert-phone-error"] ? "alert-phone-error" : undefined}
-                  onChange={(event) => {
-                    setAlertPhone(event.target.value);
-                    setFieldErrors((current) => ({ ...current, "alert-phone-error": "" }));
-                  }}
-                  className="field-input min-h-11"
-                />
-                {fieldErrors["alert-phone-error"] ? <span id="alert-phone-error" role="alert" className="mt-1 block text-[11px] text-[var(--red)]">{fieldErrors["alert-phone-error"]}</span> : null}
               </label>
             </div>
           </div>

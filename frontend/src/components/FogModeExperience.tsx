@@ -63,6 +63,11 @@ export default function FogModeExperience() {
       setPageError("Complete every train, station, departure, and arrival field before starting.");
       return;
     }
+    const alertEmail = plan.alertEmail.trim().toLowerCase();
+    if (!alertEmail || alertEmail.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(alertEmail)) {
+      setPageError("Enter a valid alert email address before starting.");
+      return;
+    }
 
     setIsStarting(true);
     setTravelerProfile(plan.travelerProfile);
@@ -86,8 +91,7 @@ export default function FogModeExperience() {
           leg2_dep: connectingLeg.departure,
           traveler_profile: plan.travelerProfile,
           traveler_type: plan.travelerType,
-          ...(plan.alertEmail ? { alert_email: plan.alertEmail } : {}),
-          ...(plan.alertPhone ? { alert_phone: plan.alertPhone } : {}),
+          alert_email: alertEmail,
           schedule_metadata: getTransferScheduleMetadata(plan.legs, index),
         });
         setApiConnectivity("online");
@@ -409,9 +413,7 @@ export default function FogModeExperience() {
                   {transfers.map((transfer) => {
                     const summary = transfer.alertSummary;
                     const email = summary?.alert_email_masked ?? summary?.email;
-                    const phone = summary?.alert_phone_masked ?? summary?.phone;
                     const emailStatus = summary?.email_status ?? "not configured";
-                    const smsStatus = summary?.sms_status ?? summary?.phone_status ?? "not configured";
                     const isCopied = copiedRescueTripId === transfer.trip.trip_id;
                     const copyFailed = rescueCopyErrorTripId === transfer.trip.trip_id;
 
@@ -421,12 +423,9 @@ export default function FogModeExperience() {
                           <div className="min-w-0 flex-1">
                             <h3 className="text-xs font-semibold text-[var(--text-primary)]">Alert delivery · {transfer.trip.junction}</h3>
                             {summary ? (
-                              <div className="mt-2 grid gap-2 text-[11px] text-[var(--text-secondary)] sm:grid-cols-2">
+                              <div className="mt-2 grid gap-2 text-[11px] text-[var(--text-secondary)]">
                                 <p className="min-w-0 break-words [overflow-wrap:anywhere]">
                                   Email: {email || "Not provided"} <span className="text-[var(--text-muted)]">· {emailStatus.replace(/_/g, " ")}</span>
-                                </p>
-                                <p className="min-w-0 break-words [overflow-wrap:anywhere]">
-                                  SMS: {phone || "Not provided"} <span className="text-[var(--text-muted)]">· {smsStatus.replace(/_/g, " ")}</span>
                                 </p>
                               </div>
                             ) : (

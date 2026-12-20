@@ -125,6 +125,88 @@ def _lambda_function_for_validation(monkeypatch):
     return importlib.import_module("lambda_function")
 
 
+def _valid_post_trip_body(**changes):
+    body = {
+        "alert_email": "Traveler@Example.com",
+        "junction": "NDLS",
+        "nsg_tier": "NSG-1",
+        "leg1_train": "12301",
+        "leg2_train": "12952",
+        "route_legs": [
+            {"from": "HWH", "to": "NDLS", "train_number": "12301"},
+            {"from": "NDLS", "to": "PNBE", "train_number": "12952"},
+        ],
+        "leg1_arr": "10:00",
+        "leg2_dep": "11:15",
+        "traveler_profile": "solo",
+        "traveler_type": "solo",
+    }
+    body.update(changes)
+    return body
+
+
+@pytest.mark.parametrize("alert_email", [None, "", "invalid-email"])
+def test_post_trip_requires_a_valid_email(monkeypatch, alert_email):
+    app = _lambda_function_for_validation(monkeypatch)
+    body = _valid_post_trip_body()
+    if alert_email is None:
+        body.pop("alert_email")
+    else:
+        body["alert_email"] = alert_email
+    monkeypatch.setattr(app, "ensure_email_subscription", lambda *_: pytest.fail("must validate before subscribing"))
+    monkeypatch.setattr(app, "save_trip", lambda *_: pytest.fail("must validate before saving"))
+
+    result = app.handle_create_trip(body)
+
+    assert result["statusCode"] == 400
+    assert "alert_email is required" in json.loads(result["body"])["error"]
+
+
+def test_post_trip_ignores_legacy_phone_and_stores_only_email_alert_fields(monkeypatch):
+    app = _lambda_function_for_validation(monkeypatch)
+    saved_trip = {}
+    subscriptions = []
+    evaluation = {
+        "status": "GREEN",
+        "margin_min": 30,
+        "historical_comparison": {},
+        "platform_history": {},
+        "reach_probability_pct": 100,
+        "chart_breakdown": {},
+        "corridor_used": "DELHI_PATNA_HWH",
+        "projected_final_delay": 0,
+        "historical_confidence": "High",
+        "traveler_type": "solo",
+        "base_transfer_min": 12,
+        "transfer_time_min": 12,
+    }
+    monkeypatch.setattr(
+        app,
+        "ensure_email_subscription",
+        lambda email, trip_id: subscriptions.append((email, trip_id)) or "pending_confirmation",
+    )
+    monkeypatch.setattr(app, "load_historical_context", lambda *_: {})
+    monkeypatch.setattr(app, "_evaluate_with_weather", lambda *_: (evaluation, {}))
+    monkeypatch.setattr(app, "save_trip", lambda trip: saved_trip.update(trip))
+    monkeypatch.setattr(app, "_dispatch_and_store_alerts", lambda *_: False)
+
+    result = app.handle_create_trip(
+        _valid_post_trip_body(alert_phone="not a valid number", trip_id="email-only-trip")
+    )
+    response_body = json.loads(result["body"])
+
+    assert result["statusCode"] == 201
+    assert subscriptions == [("traveler@example.com", "email-only-trip")]
+    assert saved_trip["alert_email"] == "traveler@example.com"
+    assert saved_trip["expires_at"] - saved_trip["created_at"] == 86400
+    assert not {"alert_phone", "alert_phone_status", "sms_status"} & saved_trip.keys()
+    assert response_body["email_confirmation_sent"] is True
+    assert response_body["alert_summary"]["email"] == "t***@example.com"
+    assert not {"phone", "phone_status", "sms_status"} & response_body["alert_summary"].keys()
+    assert not {"alert_phone", "alert_phone_status", "sms_status"} & response_body["trip"].keys()
+    assert "alert_email" not in response_body["trip"]
+
+
 def test_post_trip_rejects_self_loop_station_names_and_codes(monkeypatch):
     app = _lambda_function_for_validation(monkeypatch)
 

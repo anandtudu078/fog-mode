@@ -143,12 +143,8 @@ export interface TripEvaluation {
 
 export interface AlertSummary {
   alert_email_masked?: string | null;
-  alert_phone_masked?: string | null;
   email?: string | null;
-  phone?: string | null;
   email_status?: string;
-  sms_status?: string;
-  phone_status?: string;
   email_subscription_status?: string;
 }
 
@@ -166,8 +162,7 @@ export interface CreateTripInput {
   leg2_dep: string;
   traveler_profile: TravelerProfile;
   traveler_type: TravelerType;
-  alert_email?: string;
-  alert_phone?: string;
+  alert_email: string;
   schedule_metadata?: {
     leg1_arr_day_offset: number;
     leg2_dep_day_offset: number;

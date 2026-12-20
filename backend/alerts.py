@@ -33,46 +33,12 @@ def normalize_email(value: Any) -> str | None:
     return email
 
 
-def normalize_phone_e164(value: Any) -> str | None:
-    """Normalize common Indian mobile formats and valid international numbers."""
-    if not isinstance(value, str):
-        return None
-    phone = value.strip()
-    if not phone:
-        return None
-    if re.search(r"[^\d+().\-\s]", phone) or phone.count("+") > 1:
-        return None
-    if "+" in phone and not phone.lstrip().startswith("+"):
-        return None
-
-    digits = re.sub(r"\D", "", phone)
-    if len(digits) == 10 and digits[0] in "6789":
-        digits = "91" + digits
-    elif len(digits) == 11 and digits.startswith("0") and digits[1] in "6789":
-        digits = "91" + digits[1:]
-    elif len(digits) == 12 and digits.startswith("91") and digits[2] in "6789":
-        pass
-    elif not phone.startswith("+") or not 8 <= len(digits) <= 15 or digits[0] == "0":
-        return None
-    return f"+{digits}"
-
-
 def mask_email(value: Any) -> str | None:
     email = normalize_email(value)
     if not email:
         return None
     _, domain = email.split("@", 1)
     return f"{email[0]}***@{domain}"
-
-
-def mask_phone(value: Any) -> str | None:
-    phone = normalize_phone_e164(value)
-    if not phone:
-        return None
-    digits = phone[1:]
-    if phone.startswith("+91") and len(digits) == 12:
-        return f"+91******{digits[-4:]}"
-    return f"+{'*' * max(4, len(digits) - 4)}{digits[-4:]}"
 
 
 def ensure_email_subscription(email: Any, trip_id: str) -> str:
@@ -150,17 +116,6 @@ def _alert_message(
     return subject[:100], message
 
 
-def _sms_message(
-    trip: Mapping[str, Any], new_state: str, eval_result: Mapping[str, Any]
-) -> str:
-    return (
-        f"Fog Mode {new_state}: {trip.get('leg1_train', 'Train')} connection at "
-        f"{trip.get('junction', 'junction')}. Margin "
-        f"{eval_result.get('margin_min', 0)} min. "
-        f"{eval_result.get('action', 'Check your trip status.')}"
-    )
-
-
 def dispatch_transition_alerts(
     trip_id: str,
     old_state: str,
@@ -174,7 +129,6 @@ def dispatch_transition_alerts(
         "email_subscription_status": str(
             trip.get("alert_email_subscription_status", "not_configured")
         ),
-        "phone_status": str(trip.get("alert_phone_status", "not_configured")),
         "sns_alert_sent": False,
     }
     if not should_send_alert(old_state, new_state):
@@ -182,7 +136,6 @@ def dispatch_transition_alerts(
 
     topic_arn = _topic_arn()
     email = normalize_email(trip.get("alert_email"))
-    phone = normalize_phone_e164(trip.get("alert_phone"))
     subject, message = _alert_message(
         trip_id, old_state, new_state, trip, eval_result
     )
@@ -211,44 +164,6 @@ def dispatch_transition_alerts(
         outcome["email_subscription_status"] = "not_configured"
     else:
         outcome["email_status"] = "not_configured"
-
-    if phone and os.environ.get("ENABLE_SMS_ALERTS", "false").strip().lower() == "true":
-        outcome["phone_status"] = "failed"
-        attributes: dict[str, dict[str, str]] = {
-            "trip_id": {"DataType": "String", "StringValue": trip_id}
-        }
-        if phone.startswith("+91"):
-            attributes["AWS.SNS.SMS.SMSType"] = {
-                "DataType": "String",
-                "StringValue": "Transactional",
-            }
-            for env_name, attribute_name in (
-                ("AWS_MM_SMS_ENTITY_ID", "AWS.MM.SMS.EntityId"),
-                ("AWS_MM_SMS_TEMPLATE_ID", "AWS.MM.SMS.TemplateId"),
-                ("AWS_SNS_SMS_SENDER_ID", "AWS.SNS.SMS.SenderID"),
-            ):
-                configured_value = os.environ.get(env_name, "").strip()
-                if configured_value:
-                    attributes[attribute_name] = {
-                        "DataType": "String",
-                        "StringValue": configured_value,
-                    }
-        try:
-            client = client or _sns_client()
-            params: dict[str, Any] = {
-                "PhoneNumber": phone,
-                "Message": _sms_message(trip, new_state, eval_result),
-                "MessageAttributes": attributes,
-            }
-            client.publish(**params)
-            outcome["phone_status"] = "sent"
-            outcome["sns_alert_sent"] = True
-        except Exception:
-            outcome["phone_status"] = "failed"
-    elif phone:
-        outcome["phone_status"] = "deferred_dlt_or_sandbox"
-    else:
-        outcome["phone_status"] = "not_configured"
 
     return outcome
 

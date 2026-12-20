@@ -89,7 +89,6 @@ def update_alert_state(
     trip_id: str,
     last_alert_state: str,
     alert_email_status: str,
-    alert_phone_status: str,
     alert_email_subscription_status: str,
 ) -> None:
     _update_item(
@@ -97,13 +96,11 @@ def update_alert_state(
         UpdateExpression=(
             "SET last_alert_state = :state, "
             "alert_email_status = :email_status, "
-            "alert_phone_status = :phone_status, "
             "alert_email_subscription_status = :subscription_status"
         ),
         ExpressionAttributeValues={
             ":state": last_alert_state,
             ":email_status": alert_email_status,
-            ":phone_status": alert_phone_status,
             ":subscription_status": alert_email_subscription_status,
         },
     )

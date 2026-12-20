@@ -60,7 +60,7 @@ def test_all_dynamodb_writes_recursively_convert_floats(repository_module):
         "trip-1", "AMBER", 4.5, leg1_delay_min=2, remaining_distance_km=13.25
     )
     repository.stop_trip("trip-1")
-    repository.update_alert_state("trip-1", "AMBER", "sent", "not_configured", "subscribed")
+    repository.update_alert_state("trip-1", "AMBER", "sent", "subscribed")
     repository.record_feedback(
         "12301", "HWH", 12.5, 3.25, 8.5, "busy", "weekday", True
     )
@@ -74,3 +74,6 @@ def test_all_dynamodb_writes_recursively_convert_floats(repository_module):
     assert not _contains_float(table.update_calls)
     assert table.update_calls[0]["ExpressionAttributeValues"][":margin"] == Decimal("4.5")
     assert table.update_calls[0]["ExpressionAttributeValues"][":distance"] == Decimal("13.25")
+    alert_update = table.update_calls[-1]
+    assert "alert_phone_status" not in alert_update["UpdateExpression"]
+    assert ":phone_status" not in alert_update["ExpressionAttributeValues"]

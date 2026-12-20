@@ -1,5 +1,4 @@
 import json
-import os
 import re
 import time
 import uuid
@@ -12,9 +11,7 @@ from alerts import (
     dispatch_transition_alerts,
     ensure_email_subscription,
     mask_email,
-    mask_phone,
     normalize_email,
-    normalize_phone_e164,
 )
 from decision_engine import evaluate_trip, parse_hhmm
 from rail_client import (
@@ -109,17 +106,11 @@ def _optional_nonnegative_number(value: Any) -> Decimal | None:
 
 def _contact_fields(
     body: dict[str, Any],
-) -> tuple[str | None, str | None, str | None]:
-    email_value = body.get("alert_email", "")
-    phone_value = body.get("alert_phone")
-    email = normalize_email(email_value) if email_value is not None else None
-    phone = normalize_phone_e164(phone_value) if phone_value is not None else None
-
-    if email_value is not None and str(email_value).strip() and not email:
-        return None, None, "alert_email must be a valid email address."
-    if phone_value is not None and str(phone_value).strip() and not phone:
-        return None, None, "alert_phone must be a valid phone number."
-    return email, phone, None
+) -> tuple[str | None, str | None]:
+    email = normalize_email(body.get("alert_email"))
+    if not email:
+        return None, "alert_email is required and must be a valid email address."
+    return email, None
 
 
 def _alert_summary(trip: dict[str, Any]) -> dict[str, Any]:
@@ -129,8 +120,6 @@ def _alert_summary(trip: dict[str, Any]) -> dict[str, Any]:
         "email_subscription_status": trip.get(
             "alert_email_subscription_status", "not_configured"
         ),
-        "phone": mask_phone(trip.get("alert_phone")),
-        "phone_status": trip.get("alert_phone_status", "not_configured"),
     }
 
 
@@ -189,10 +178,6 @@ def handle_trains_between(query_params: dict[str, Any] | None) -> dict[str, Any]
     )
 
 
-def _sms_enabled() -> bool:
-    return os.environ.get("ENABLE_SMS_ALERTS", "false").strip().lower() == "true"
-
-
 def _dispatch_and_store_alerts(
     trip_id: str,
     old_state: str,
@@ -205,7 +190,6 @@ def _dispatch_and_store_alerts(
     )
     trip["last_alert_state"] = new_state
     trip["alert_email_status"] = outcome["email_status"]
-    trip["alert_phone_status"] = outcome["phone_status"]
     trip["alert_email_subscription_status"] = outcome[
         "email_subscription_status"
     ]
@@ -213,7 +197,6 @@ def _dispatch_and_store_alerts(
         trip_id,
         new_state,
         trip["alert_email_status"],
-        trip["alert_phone_status"],
         trip["alert_email_subscription_status"],
     )
     return bool(outcome["sns_alert_sent"])
@@ -224,7 +207,7 @@ def handle_create_trip(body: dict[str, Any]) -> dict[str, Any]:
     if route_error:
         return response(400, {"error": route_error})
 
-    alert_email, alert_phone, contact_error = _contact_fields(body)
+    alert_email, contact_error = _contact_fields(body)
     if contact_error:
         return response(400, {"error": contact_error})
 
@@ -234,7 +217,6 @@ def handle_create_trip(body: dict[str, Any]) -> dict[str, Any]:
 
     now = int(time.time())
     trip_id = str(body.get("trip_id") or uuid.uuid4())
-    sms_enabled = _sms_enabled()
     email_subscription_status = (
         ensure_email_subscription(alert_email, trip_id)
         if alert_email
@@ -258,17 +240,10 @@ def handle_create_trip(body: dict[str, Any]) -> dict[str, Any]:
         "expires_at": now + 86400,
         "last_alert_state": "NEW",
         "alert_email_status": "not_sent" if alert_email else "not_configured",
-        "alert_phone_status": "not_sent"
-        if alert_phone and sms_enabled
-        else "deferred_dlt_or_sandbox"
-        if alert_phone
-        else "not_configured",
         "alert_email_subscription_status": email_subscription_status,
     }
     if alert_email:
         trip["alert_email"] = alert_email
-    if alert_phone:
-        trip["alert_phone"] = alert_phone
     corridor = str(body.get("corridor", "")).strip()
     remaining_distance = _optional_nonnegative_number(body.get("remaining_distance_km"))
     if corridor:
