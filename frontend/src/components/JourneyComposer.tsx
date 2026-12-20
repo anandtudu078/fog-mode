@@ -3,6 +3,8 @@
 import { ArrowRight, ChevronDown, LoaderCircle, Luggage, Plus, RotateCcw, Sparkles, Sun, TrainFront, UserRound, UsersRound, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
+import { getTrainsBetween } from "@/lib/api";
+import type { RailRadarTrain, TrainsBetweenResponse } from "@/lib/api";
 import StationAutocomplete from "@/components/StationAutocomplete";
 import TrainAutocomplete from "@/components/TrainAutocomplete";
 import { FALLBACK_AUTOCOMPLETE_DATA, loadAutocompleteData } from "@/lib/autocompleteData";
@@ -25,10 +27,12 @@ export interface JourneyLeg {
   dirtyDeparts: boolean;
   dirtyArrives: boolean;
   lastAutofillKey: string;
+  selectedTrainName?: string;
 }
 
 export interface JourneyPlan {
   legs: JourneyLeg[];
+  journeyDate: string;
   travelerProfile: "solo" | "heavy_luggage" | "family_elderly";
   travelerType: "solo" | "luggage" | "family";
   nsgTier: "NSG-1" | "NSG-2" | "NSG-3" | "NSG-4+";
@@ -36,9 +40,17 @@ export interface JourneyPlan {
   alertPhone?: string;
 }
 
-type StoredJourneyDraft = Omit<JourneyPlan, "travelerType"> & {
+type StoredJourneyDraft = Omit<JourneyPlan, "travelerType" | "journeyDate"> & {
   travelerType?: JourneyPlan["travelerType"];
+  journeyDate?: string;
 };
+
+interface TrainLookupState {
+  trains: RailRadarTrain[];
+  loading: boolean;
+  message?: string | null;
+  source?: TrainsBetweenResponse["source"];
+}
 
 interface JourneyComposerProps {
   isStarting: boolean;
@@ -96,6 +108,33 @@ function isValidAlertPhone(value: string): boolean {
 
 const JOURNEY_DRAFT_STORAGE_KEY = "fog_mode_journey_draft_v1";
 
+function indiaToday(): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+  const part = (type: string) => parts.find((item) => item.type === type)?.value ?? "";
+  return `${part("year")}-${part("month")}-${part("day")}`;
+}
+
+function stationCodeFor(value: string, stations: AutocompleteData["stations"]): string {
+  const station = value.trim();
+  const explicitCode = station.match(/\(([A-Za-z0-9]{2,6})\)\s*$/)?.[1];
+  if (explicitCode) return explicitCode.toUpperCase();
+  if (/^[A-Za-z0-9]{3,6}$/.test(station)) return station.toUpperCase();
+
+  const normalized = normalizeStation(station);
+  const match = stations.find((entry) => [entry.code, entry.name, entry.city]
+    .some((candidate) => normalizeStation(candidate) === normalized));
+  return match?.code.toUpperCase() ?? "";
+}
+
+function trainLookupKey(index: number, from: string, to: string, date: string): string {
+  return `${index}:${from}:${to}:${date}`;
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -110,7 +149,8 @@ function isJourneyLeg(value: unknown): value is JourneyLeg {
     && (value.arrivesDayOffset === 0 || value.arrivesDayOffset === 1)
     && typeof value.dirtyDeparts === "boolean"
     && typeof value.dirtyArrives === "boolean"
-    && typeof value.lastAutofillKey === "string";
+    && typeof value.lastAutofillKey === "string"
+    && (value.selectedTrainName === undefined || typeof value.selectedTrainName === "string");
 }
 
 function isJourneyDraft(value: unknown): value is StoredJourneyDraft {
@@ -122,7 +162,8 @@ function isJourneyDraft(value: unknown): value is StoredJourneyDraft {
     && (value.travelerType === undefined || value.travelerType === "solo" || value.travelerType === "luggage" || value.travelerType === "family")
     && (value.nsgTier === "NSG-1" || value.nsgTier === "NSG-2" || value.nsgTier === "NSG-3" || value.nsgTier === "NSG-4+")
     && (value.alertEmail === undefined || typeof value.alertEmail === "string")
-    && (value.alertPhone === undefined || typeof value.alertPhone === "string");
+    && (value.alertPhone === undefined || typeof value.alertPhone === "string")
+    && (value.journeyDate === undefined || typeof value.journeyDate === "string");
 }
 
 export function saveJourneyDraft(draft: JourneyPlan): void {
@@ -130,7 +171,8 @@ export function saveJourneyDraft(draft: JourneyPlan): void {
 
   try {
     const isBlank = draft.legs.length === 1
-      && Object.values(draft.legs[0]).every((value) => value === "" || value === false || value === 0)
+      && Object.values(draft.legs[0]).every((value) => value === undefined || value === "" || value === false || value === 0)
+      && (!draft.journeyDate || draft.journeyDate === indiaToday())
       && draft.travelerProfile === "solo"
       && draft.travelerType === "solo"
       && draft.nsgTier === "NSG-1"
@@ -157,6 +199,7 @@ function loadJourneyDraft(): JourneyPlan | null {
     if (!isJourneyDraft(parsedDraft)) return null;
     return {
       ...parsedDraft,
+      journeyDate: parsedDraft.journeyDate ?? indiaToday(),
       travelerType: parsedDraft.travelerType ?? travelerTypeForProfile(parsedDraft.travelerProfile),
     };
   } catch {
@@ -208,6 +251,7 @@ function SegmentedChoices<T extends string>({
 
 export default function JourneyComposer({ isStarting, error, onStart }: JourneyComposerProps) {
   const [legs, setLegs] = useState<JourneyLeg[]>([emptyLeg()]);
+  const [journeyDate, setJourneyDate] = useState("");
   const [travelerProfile, setTravelerProfile] = useState<JourneyPlan["travelerProfile"]>("solo");
   const [nsgTier, setNsgTier] = useState<JourneyPlan["nsgTier"]>("NSG-1");
   const [alertEmail, setAlertEmail] = useState("");
@@ -216,6 +260,8 @@ export default function JourneyComposer({ isStarting, error, onStart }: JourneyC
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [isAlertDeliveryOpen, setIsAlertDeliveryOpen] = useState(false);
   const [autocompleteData, setAutocompleteData] = useState<AutocompleteData>(FALLBACK_AUTOCOMPLETE_DATA);
+  const [liveTrainLookups, setLiveTrainLookups] = useState<Record<string, TrainLookupState>>({});
+  const routeLookupSignature = JSON.stringify(legs.map(({ from, to }) => ({ from, to })));
   const canAddLeg = Boolean(legs.at(-1)?.to.trim());
 
   useEffect(() => {
@@ -234,10 +280,13 @@ export default function JourneyComposer({ isStarting, error, onStart }: JourneyC
       // Hydrate only after mount to keep the server and initial client render consistent.
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setLegs(draft.legs);
+      setJourneyDate(draft.journeyDate);
       setTravelerProfile(draft.travelerProfile);
       setNsgTier(draft.nsgTier);
       setAlertEmail(draft.alertEmail ?? "");
       setAlertPhone(draft.alertPhone ?? "");
+    } else {
+      setJourneyDate(indiaToday());
     }
     setIsDraftLoaded(true);
   }, []);
@@ -246,16 +295,78 @@ export default function JourneyComposer({ isStarting, error, onStart }: JourneyC
     if (!isDraftLoaded) return;
     saveJourneyDraft({
       legs,
+      journeyDate,
       travelerProfile,
       travelerType: travelerTypeForProfile(travelerProfile),
       nsgTier,
       alertEmail,
       alertPhone,
     });
-  }, [legs, travelerProfile, nsgTier, alertEmail, alertPhone, isDraftLoaded]);
+  }, [legs, journeyDate, travelerProfile, nsgTier, alertEmail, alertPhone, isDraftLoaded]);
+
+  useEffect(() => {
+    if (!isDraftLoaded || !journeyDate) return;
+    const controller = new AbortController();
+    const routeLegs = JSON.parse(routeLookupSignature) as Array<{ from: string; to: string }>;
+    const requests = routeLegs.flatMap((leg, index) => {
+      const from = stationCodeFor(leg.from, autocompleteData.stations);
+      const to = stationCodeFor(leg.to, autocompleteData.stations);
+      if (!from || !to) return [];
+      return [{ index, from, to, key: trainLookupKey(index, from, to, journeyDate) }];
+    });
+
+    const timeoutId = window.setTimeout(() => {
+      if (requests.length === 0) {
+        setLiveTrainLookups({});
+        return;
+      }
+
+      setLiveTrainLookups(Object.fromEntries(requests.map(({ key }) => [key, { trains: [], loading: true }])));
+      const requestPromises = new Map<string, Promise<TrainsBetweenResponse>>();
+      for (const request of requests) {
+        const routeKey = `${request.from}:${request.to}:${journeyDate}`;
+        let pending = requestPromises.get(routeKey);
+        if (!pending) {
+          pending = getTrainsBetween(request.from, request.to, journeyDate, controller.signal);
+          requestPromises.set(routeKey, pending);
+        }
+        void pending.then((result) => {
+          if (controller.signal.aborted) return;
+          setLiveTrainLookups((current) => ({
+            ...current,
+            [request.key]: {
+              trains: result.trains,
+              loading: false,
+              message: result.message,
+              source: result.source,
+            },
+          }));
+        }).catch((lookupError: unknown) => {
+          if (controller.signal.aborted) return;
+          setLiveTrainLookups((current) => ({
+            ...current,
+            [request.key]: {
+              trains: [],
+              loading: false,
+              message: lookupError instanceof Error
+                ? lookupError.message
+                : "Live train search is unavailable.",
+              source: "stored_fallback",
+            },
+          }));
+        });
+      }
+    }, requests.length === 0 ? 0 : 250);
+
+    return () => {
+      window.clearTimeout(timeoutId);
+      controller.abort();
+    };
+  }, [autocompleteData.stations, isDraftLoaded, journeyDate, routeLookupSignature]);
 
   function applySchedules(nextLegs: JourneyLeg[]): JourneyLeg[] {
     return nextLegs.map((leg) => {
+      if (leg.selectedTrainName) return leg;
       const resolution = resolveTrainSchedule(leg);
       return applyScheduleAutofill(leg, resolution.schedule);
     });
@@ -275,6 +386,9 @@ export default function JourneyComposer({ isStarting, error, onStart }: JourneyC
           ? {
               ...leg,
               [field]: value,
+              ...((field === "from" || field === "to" || field === "train")
+                ? { selectedTrainName: undefined }
+                : {}),
               ...(field === "departure"
                 ? { dirtyDeparts: true, arrivesDayOffset: inferArrivesDayOffset(value, leg.arrival) }
                 : {}),
@@ -286,7 +400,11 @@ export default function JourneyComposer({ isStarting, error, onStart }: JourneyC
       );
       if (field === "to") {
         for (let legIndex = index + 1; legIndex < updated.length; legIndex += 1) {
-          updated[legIndex] = { ...updated[legIndex], from: updated[legIndex - 1].to };
+          updated[legIndex] = {
+            ...updated[legIndex],
+            from: updated[legIndex - 1].to,
+            selectedTrainName: undefined,
+          };
         }
       }
       return applySchedules(updated);
@@ -301,20 +419,48 @@ export default function JourneyComposer({ isStarting, error, onStart }: JourneyC
         ? {
             ...leg,
             train: schedule.trainNumber,
+            selectedTrainName: undefined,
             from: index === 0 ? schedule.from : leg.from,
             to: schedule.to,
           }
         : leg);
       for (let legIndex = 1; legIndex < updated.length; legIndex += 1) {
-        updated[legIndex] = { ...updated[legIndex], from: updated[legIndex - 1].to };
+        updated[legIndex] = {
+          ...updated[legIndex],
+          from: updated[legIndex - 1].to,
+          selectedTrainName: undefined,
+        };
       }
       return applySchedules(updated);
     });
   }
 
+  function chooseLiveTrain(index: number, train: RailRadarTrain) {
+    setFieldErrors((current) => {
+      const updated = { ...current };
+      delete updated[fieldErrorId(index, "train")];
+      return updated;
+    });
+    setLegs((current) => current.map((leg, legIndex) => {
+      if (legIndex !== index) return leg;
+      const departure = !leg.dirtyDeparts && train.departs ? train.departs : leg.departure;
+      const arrival = !leg.dirtyArrives && train.arrives ? train.arrives : leg.arrival;
+      return {
+        ...leg,
+        train: train.train_number,
+        selectedTrainName: train.train_name,
+        departure,
+        arrival,
+        arrivesDayOffset: inferArrivesDayOffset(departure, arrival),
+        lastAutofillKey: JSON.stringify(["railradar", journeyDate, train.train_number]),
+      };
+    }));
+  }
+
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const errors: Record<string, string> = {};
+    if (!journeyDate) errors["journey-date-error"] = "Choose a travel date.";
     legs.forEach((leg, index) => {
       if (!leg.from.trim()) errors[fieldErrorId(index, "from")] = index === 0 ? "Enter your starting station." : "Enter this leg’s starting station.";
       if (!leg.to.trim()) errors[fieldErrorId(index, "to")] = "Enter a destination station.";
@@ -333,9 +479,10 @@ export default function JourneyComposer({ isStarting, error, onStart }: JourneyC
     const normalizedEmail = alertEmail.trim().toLowerCase();
     const trimmedPhone = alertPhone.trim();
     const travelerType = travelerTypeForProfile(travelerProfile);
-    saveJourneyDraft({ legs, travelerProfile, travelerType, nsgTier, alertEmail, alertPhone });
+    saveJourneyDraft({ legs, journeyDate, travelerProfile, travelerType, nsgTier, alertEmail, alertPhone });
     onStart({
       legs,
+      journeyDate,
       travelerProfile,
       travelerType,
       nsgTier,
@@ -355,6 +502,7 @@ export default function JourneyComposer({ isStarting, error, onStart }: JourneyC
 
   function handleClearForm() {
     setLegs([emptyLeg()]);
+    setJourneyDate(indiaToday());
     setTravelerProfile("solo");
     setNsgTier("NSG-1");
     setAlertEmail("");
@@ -412,9 +560,45 @@ export default function JourneyComposer({ isStarting, error, onStart }: JourneyC
           </div>
         </div>
 
+        <label className="mb-5 block max-w-xs">
+          <span className="field-label">Travel date</span>
+          <input
+            required
+            type="date"
+            id="journey-date"
+            value={journeyDate}
+            aria-invalid={Boolean(fieldErrors["journey-date-error"])}
+            aria-describedby={fieldErrors["journey-date-error"] ? "journey-date-error" : undefined}
+            onChange={(event) => {
+              const nextDate = event.target.value;
+              setJourneyDate(nextDate);
+              setLegs((current) => current.map((leg) => leg.selectedTrainName
+                ? {
+                    ...leg,
+                    selectedTrainName: undefined,
+                    departure: leg.dirtyDeparts ? leg.departure : "",
+                    arrival: leg.dirtyArrives ? leg.arrival : "",
+                    arrivesDayOffset: leg.dirtyArrives
+                      ? inferArrivesDayOffset(leg.dirtyDeparts ? leg.departure : "", leg.arrival)
+                      : 0,
+                    lastAutofillKey: "",
+                  }
+                : leg));
+              setFieldErrors((current) => ({ ...current, "journey-date-error": "" }));
+            }}
+            className="field-input min-h-11 tabular-nums"
+          />
+          {fieldErrors["journey-date-error"] ? <span id="journey-date-error" role="alert" className="mt-1 block text-[11px] text-[var(--red)]">{fieldErrors["journey-date-error"]}</span> : null}
+        </label>
+
         <div className="space-y-4">
           {legs.map((leg, index) => {
             const resolution = resolveTrainSchedule(leg);
+            const fromCode = stationCodeFor(leg.from, autocompleteData.stations);
+            const toCode = stationCodeFor(leg.to, autocompleteData.stations);
+            const lookup = fromCode && toCode
+              ? liveTrainLookups[trainLookupKey(index, fromCode, toCode, journeyDate)]
+              : undefined;
             const candidateSchedules = resolution.candidates.filter((schedule) =>
               index === 0 || normalizeStation(leg.from) === normalizeStation(schedule.from),
             );
@@ -444,14 +628,19 @@ export default function JourneyComposer({ isStarting, error, onStart }: JourneyC
                     <TrainAutocomplete
                       id={`leg-${index + 1}-train`}
                       label="Train name / number"
-                      value={leg.train}
+                      value={leg.selectedTrainName ? `${leg.train} · ${leg.selectedTrainName}` : leg.train}
                       onChange={(value) => updateLeg(index, "train", value)}
                       trains={autocompleteData.trains}
                       origin={leg.from}
                       destination={leg.to}
+                      liveTrains={lookup?.trains}
+                      lookupLoading={lookup?.loading}
+                      lookupDate={journeyDate}
+                      lookupMessage={lookup?.message}
+                      onLiveTrainSelect={(train) => chooseLiveTrain(index, train)}
                       error={fieldErrors[fieldErrorId(index, "train")]}
                     />
-                    {resolution.candidates.length > 1 && candidateSchedules.length > 0 ? (
+                    {!leg.selectedTrainName && resolution.candidates.length > 1 && candidateSchedules.length > 0 ? (
                       <div className="sm:col-span-2" aria-label={`Choose a direction for leg ${index + 1}`}>
                         <p className="text-[11px] font-medium text-[var(--text-secondary)]">Choose the matching direction</p>
                         <div className="mt-2 flex flex-wrap gap-2">
@@ -502,7 +691,11 @@ export default function JourneyComposer({ isStarting, error, onStart }: JourneyC
                         {fieldErrors[fieldErrorId(index, "arrival")] ? <span id={fieldErrorId(index, "arrival")} role="alert" className="mt-1 block text-[11px] text-[var(--red)]">{fieldErrors[fieldErrorId(index, "arrival")]}</span> : null}
                       </label>
                     </div>
-                    {resolution.schedule ? (
+                    {leg.selectedTrainName ? (
+                      <p className="sm:col-span-2 text-[10px] text-[var(--text-muted)]">
+                        RailRadar schedule for {journeyDate} · editable{leg.arrivesDayOffset ? " · arrives next day" : ""}
+                      </p>
+                    ) : resolution.schedule ? (
                       <p className="sm:col-span-2 text-[10px] text-[var(--text-muted)]">
                         Auto-filled (editable) · sample timetable{leg.arrivesDayOffset ? " · arrives next day" : ""}
                       </p>

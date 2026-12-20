@@ -1,4 +1,11 @@
+import io
+import json
+import urllib.error
+
+import pytest
+
 from decision import evaluate_trip, historical_profile_for_trip, load_historical_profiles
+import weather
 
 
 def sample_trip(**changes):
@@ -222,3 +229,126 @@ def test_family_transfer_time_can_turn_green_connection_amber(monkeypatch):
     assert solo["status"] == "GREEN"
     assert family["status"] == "AMBER"
     assert family["margin_min"] < solo["margin_min"]
+
+
+def test_weather_multiplier_increases_delay_risk_without_changing_transfer_time():
+    clear = evaluate_trip(sample_trip(), fog_multiplier=1.0)
+    dense = evaluate_trip(sample_trip(), fog_multiplier=1.30)
+
+    assert dense["projected_final_delay"] > clear["projected_final_delay"]
+    assert dense["margin_min"] < clear["margin_min"]
+    assert dense["transfer_time_min"] == clear["transfer_time_min"]
+
+
+def _open_meteo_payload(visibility, weather_code=0):
+    current_time = "2026-12-20T13:00"
+    return {
+        "current": {
+            "time": current_time,
+            "temperature_2m": 18.4,
+            "weather_code": weather_code,
+            "cloud_cover": 20,
+        },
+        "hourly": {
+            "time": ["2026-12-20T12:00", current_time, "2026-12-20T14:00"],
+            "visibility": [6200, visibility, 6500],
+        },
+    }
+
+
+class _WeatherResponse(io.BytesIO):
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_args):
+        self.close()
+
+
+@pytest.mark.parametrize(
+    ("visibility", "weather_code", "fog_level", "multiplier"),
+    [
+        (150, 0, "FOG_DENSE", 1.30),
+        (6200, 45, "FOG_DENSE", 1.30),
+        (6200, 48, "FOG_DENSE", 1.30),
+        (650, 0, "FOG_MODERATE", 1.15),
+        (6200, 0, "CLEAR", 1.00),
+    ],
+)
+def test_junction_weather_classifies_visibility_and_wmo_codes(
+    monkeypatch, visibility, weather_code, fog_level, multiplier
+):
+    weather._WEATHER_CACHE.clear()
+    monkeypatch.setattr(weather, "_current_ist_hour", lambda: "2026-12-20T13:00+05:30")
+    payload = _open_meteo_payload(visibility, weather_code)
+    monkeypatch.setattr(
+        weather.urllib.request,
+        "urlopen",
+        lambda _request, timeout: _WeatherResponse(json.dumps(payload).encode("utf-8")),
+    )
+
+    result = weather.fetch_junction_weather("New Delhi (NDLS)")
+
+    assert result["fog_level"] == fog_level
+    assert result["fog_multiplier"] == multiplier
+    assert result["visibility_m"] == visibility
+    assert result["temperature_c"] == 18.4
+    assert result["cloud_cover_pct"] == 20
+
+
+def test_junction_weather_cache_avoids_redundant_hourly_requests(monkeypatch):
+    weather._WEATHER_CACHE.clear()
+    monkeypatch.setattr(weather, "_current_ist_hour", lambda: "2026-12-20T13:00+05:30")
+    calls = []
+    current_time = [100.0]
+    monkeypatch.setattr(weather.time, "monotonic", lambda: current_time[0])
+
+    def fake_urlopen(request, timeout):
+        calls.append((request, timeout))
+        return _WeatherResponse(json.dumps(_open_meteo_payload(6200)).encode("utf-8"))
+
+    monkeypatch.setattr(weather.urllib.request, "urlopen", fake_urlopen)
+
+    first = weather.fetch_junction_weather("HWH")
+    second = weather.fetch_junction_weather("HWH")
+
+    assert first == second
+    assert len(calls) == 1
+    assert calls[0][1] == 4
+    assert "api.open-meteo.com/v1/forecast" in calls[0][0].full_url
+    assert "timezone=Asia%2FKolkata" in calls[0][0].full_url
+    assert weather._WEATHER_CACHE_TTL_SECONDS == 1800
+
+    current_time[0] += 1801
+    weather.fetch_junction_weather("HWH")
+    assert len(calls) == 2
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [TimeoutError("weather timeout"), urllib.error.URLError("weather unavailable")],
+)
+def test_junction_weather_timeout_and_network_errors_fall_back_to_unknown(monkeypatch, failure):
+    weather._WEATHER_CACHE.clear()
+    monkeypatch.setattr(weather, "_current_ist_hour", lambda: "2026-12-20T13:00+05:30")
+
+    def fail_urlopen(_request, timeout):
+        raise failure
+
+    monkeypatch.setattr(weather.urllib.request, "urlopen", fail_urlopen)
+
+    result = weather.fetch_junction_weather("PNBE")
+
+    assert result == weather._UNKNOWN_WEATHER
+
+
+def test_junction_weather_malformed_json_and_unknown_station_fall_back(monkeypatch):
+    weather._WEATHER_CACHE.clear()
+    monkeypatch.setattr(weather, "_current_ist_hour", lambda: "2026-12-20T13:00+05:30")
+    monkeypatch.setattr(
+        weather.urllib.request,
+        "urlopen",
+        lambda _request, timeout: _WeatherResponse(b"not-json"),
+    )
+
+    assert weather.fetch_junction_weather("CNB") == weather._UNKNOWN_WEATHER
+    assert weather.fetch_junction_weather("UNMAPPED") == weather._UNKNOWN_WEATHER

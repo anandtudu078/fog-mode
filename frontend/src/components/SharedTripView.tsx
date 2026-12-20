@@ -22,6 +22,7 @@ function toMonitoredTransfer(response: TripStatusResponse, previous?: MonitoredT
   return {
     trip: response.trip,
     evaluation: response.evaluation,
+    weather: response.weather,
     alertSummary: response.alert_summary ?? previous?.alertSummary,
     rescueUrl: response.rescue_url ?? previous?.rescueUrl,
     dataSource: response.data_source,
@@ -100,6 +101,7 @@ export default function SharedTripView({ tripId }: SharedTripViewProps) {
           margin_min: response.evaluation.margin_min,
         },
         evaluation: response.evaluation,
+        weather: response.weather,
         alertSummary: response.alert_summary ?? previous.alertSummary,
         rescueUrl: response.rescue_url ?? previous.rescueUrl,
         requestId: response.request_id ?? previous.requestId,

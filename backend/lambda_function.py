@@ -1,10 +1,12 @@
 import json
 import os
+import re
 import time
 import uuid
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import parse_qs, quote
 
 from alerts import (
     dispatch_transition_alerts,
@@ -15,7 +17,12 @@ from alerts import (
     normalize_phone_e164,
 )
 from decision_engine import evaluate_trip, parse_hhmm
-from rail_client import fetch_railradar_avg_delay, fetch_railradar_delay, fetch_railradar_progress
+from rail_client import (
+    fetch_railradar_avg_delay,
+    fetch_railradar_delay,
+    fetch_railradar_progress,
+    fetch_railradar_trains_between,
+)
 from repository import (
     get_trip,
     load_historical_context,
@@ -26,6 +33,7 @@ from repository import (
     update_alert_state,
     update_trip_status,
 )
+from weather import fetch_junction_weather
 
 
 CORS_HEADERS = {
@@ -67,6 +75,21 @@ def _historical_fields(evaluation: dict[str, Any]) -> dict[str, Any]:
         "base_transfer_min": evaluation["base_transfer_min"],
         "transfer_time_min": evaluation["transfer_time_min"],
     }
+
+
+def _evaluate_with_weather(
+    trip: dict[str, Any],
+    hist_ctx: dict[str, Any] | None = None,
+    external_avg_delay: Any = None,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    weather = fetch_junction_weather(trip.get("junction", ""))
+    evaluation = evaluate_trip(
+        trip,
+        hist_ctx,
+        external_avg_delay,
+        fog_multiplier=weather["fog_multiplier"],
+    )
+    return evaluation, weather
 
 
 def _optional_nonnegative_number(value: Any) -> Decimal | None:
@@ -117,6 +140,50 @@ def _public_trip(trip: dict[str, Any]) -> dict[str, Any]:
 
 def _rescue_url(trip_id: str) -> str:
     return f"/trip/{quote(trip_id, safe='')}"
+
+
+def _india_today() -> str:
+    india_now = datetime.now(timezone.utc) + timedelta(hours=5, minutes=30)
+    return india_now.date().isoformat()
+
+
+def _event_query_parameters(event: dict[str, Any]) -> dict[str, Any]:
+    parameters = event.get("queryStringParameters")
+    result = dict(parameters) if isinstance(parameters, dict) else {}
+    raw_query = event.get("rawQueryString")
+    if isinstance(raw_query, str) and raw_query:
+        for key, values in parse_qs(raw_query, keep_blank_values=True).items():
+            if (key not in result or result[key] is None) and values:
+                result[key] = values[0]
+    return result
+
+
+def handle_trains_between(query_params: dict[str, Any] | None) -> dict[str, Any]:
+    query = query_params or {}
+    from_code = str(query.get("from", "")).strip().upper()
+    to_code = str(query.get("to", "")).strip().upper()
+    station_code_pattern = re.compile(r"^[A-Z0-9]{2,6}$")
+    if not station_code_pattern.fullmatch(from_code) or not station_code_pattern.fullmatch(to_code):
+        return response(400, {"error": "from and to must be valid station codes (2–6 letters or digits)."})
+
+    requested_date = str(query.get("date", "")).strip() or _india_today()
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", requested_date):
+        return response(400, {"error": "date must use YYYY-MM-DD format."})
+    try:
+        datetime.strptime(requested_date, "%Y-%m-%d")
+    except ValueError:
+        return response(400, {"error": "date must be a valid calendar date in YYYY-MM-DD format."})
+
+    result = fetch_railradar_trains_between(from_code, to_code, requested_date)
+    return response(
+        200,
+        {
+            "from": from_code,
+            "to": to_code,
+            "date": requested_date,
+            **result,
+        },
+    )
 
 
 def _sms_enabled() -> bool:
@@ -202,7 +269,7 @@ def handle_create_trip(body: dict[str, Any]) -> dict[str, Any]:
     if remaining_distance is not None:
         trip["remaining_distance_km"] = remaining_distance
     hist_ctx = load_historical_context(trip["leg1_train"], trip["junction"])
-    eval_result = evaluate_trip(trip, hist_ctx)
+    eval_result, weather = _evaluate_with_weather(trip, hist_ctx)
     trip["status"] = eval_result["status"]
     trip["margin_min"] = eval_result["margin_min"]
 
@@ -216,6 +283,7 @@ def handle_create_trip(body: dict[str, Any]) -> dict[str, Any]:
             "trip_id": trip_id,
             "trip": _public_trip(trip),
             "evaluation": eval_result,
+            "weather": weather,
             "sns_alert_sent": alert_sent,
             "email_confirmation_sent": email_subscription_status
             in {"pending_confirmation", "subscribed"},
@@ -296,7 +364,7 @@ def handle_get_status(query_params: dict[str, Any] | None) -> dict[str, Any]:
         if live_delay is not None:
             trip["leg1_delay_min"] = live_delay
             trip["last_ping_age_min"] = 0
-    eval_result = evaluate_trip(trip, hist_ctx, external_avg_delay)
+    eval_result, weather = _evaluate_with_weather(trip, hist_ctx, external_avg_delay)
     trip["status"] = eval_result["status"]
     trip["margin_min"] = eval_result["margin_min"]
     alert_sent = False
@@ -323,6 +391,7 @@ def handle_get_status(query_params: dict[str, Any] | None) -> dict[str, Any]:
             "trip_id": trip_id,
             "trip": _public_trip(trip),
             "evaluation": eval_result,
+            "weather": weather,
             "data_source": data_source,
             "sns_alert_sent": alert_sent,
             "alert_summary": _alert_summary(trip),
@@ -365,7 +434,7 @@ def handle_simulate_delay(body: dict[str, Any]) -> dict[str, Any]:
     trip["traveler_type"] = new_traveler_type
 
     hist_ctx = load_historical_context(trip["leg1_train"], trip["junction"])
-    eval_result = evaluate_trip(trip, hist_ctx)
+    eval_result, weather = _evaluate_with_weather(trip, hist_ctx)
     new_status = eval_result["status"]
     update_trip_status(
         str(trip_id),
@@ -392,6 +461,7 @@ def handle_simulate_delay(body: dict[str, Any]) -> dict[str, Any]:
             "new_status": new_status,
             "sns_alert_sent": alert_sent,
             "evaluation": eval_result,
+            "weather": weather,
             "alert_summary": _alert_summary(trip),
             "rescue_url": _rescue_url(str(trip_id)),
             **_historical_fields(eval_result),
@@ -450,7 +520,7 @@ def handle_feedback(body: dict[str, Any]) -> dict[str, Any]:
 
 
 def handle_scheduled_monitor() -> dict[str, Any]:
-    """Monitor active trip items without making external API calls."""
+    """Monitor active trips using cached junction weather and historical context."""
     alerts_sent = 0
     checked = 0
     skipped_stopped = 0
@@ -472,7 +542,7 @@ def handle_scheduled_monitor() -> dict[str, Any]:
         new_ping_age = int(trip.get("last_ping_age_min", 0)) + 5
         trip["last_ping_age_min"] = new_ping_age
         hist_ctx = load_historical_context(trip["leg1_train"], trip["junction"])
-        eval_result = evaluate_trip(trip, hist_ctx)
+        eval_result, weather = _evaluate_with_weather(trip, hist_ctx)
         new_status = eval_result["status"]
         update_trip_status(
             trip_id,
@@ -489,6 +559,7 @@ def handle_scheduled_monitor() -> dict[str, Any]:
             {
                 "trip_id": trip_id,
                 "evaluation": eval_result,
+                "weather": weather,
                 "sns_alert_sent": alert_sent,
                 "alert_summary": _alert_summary(trip),
                 "rescue_url": _rescue_url(trip_id),
@@ -531,12 +602,14 @@ def lambda_handler(event: dict[str, Any], _context: Any) -> Any:
     raw_body = event.get("body") or "{}"
     body = json.loads(raw_body) if isinstance(raw_body, str) else raw_body
 
+    if method == "GET" and path.endswith("/trains/between"):
+        return handle_trains_between(_event_query_parameters(event))
     if method == "POST" and path.endswith("/trip"):
         return handle_create_trip(body)
     if method == "POST" and path.endswith("/stop-trip"):
         return handle_stop_trip(body)
     if method == "GET" and path.endswith("/status"):
-        return handle_get_status(event.get("queryStringParameters"))
+        return handle_get_status(_event_query_parameters(event))
     if method == "POST" and path.endswith("/simulate-delay"):
         return handle_simulate_delay(body)
     if method == "POST" and path.endswith("/feedback"):

@@ -14,6 +14,7 @@ interface AutocompleteFieldProps {
   label: string;
   value: string;
   onChange: (value: string) => void;
+  onSelectOption?: (option: AutocompleteOption) => void;
   options: AutocompleteOption[];
   placeholder?: string;
   suggestionHint: string;
@@ -26,6 +27,7 @@ export default function AutocompleteField({
   label,
   value,
   onChange,
+  onSelectOption,
   options,
   placeholder,
   suggestionHint,
@@ -42,6 +44,7 @@ export default function AutocompleteField({
 
   function choose(option: AutocompleteOption) {
     onChange(option.value);
+    onSelectOption?.(option);
     setIsOpen(false);
     setActiveIndex(-1);
   }

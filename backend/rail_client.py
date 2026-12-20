@@ -2,6 +2,7 @@ import http.client
 import json
 import os
 import re
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -10,6 +11,10 @@ from typing import Any
 
 RAIL_API_KEY = os.environ.get("RAIL_API_KEY", "").strip()
 RAIL_API_BASE_URL = "https://api.railradar.in/v1/trains"
+_TRAIN_BETWEEN_CACHE: dict[tuple[str, str, str], tuple[float, dict[str, Any]]] = {}
+_TRAIN_BETWEEN_CACHE_TTL_SECONDS = 300
+_TRAIN_BETWEEN_ERROR_CACHE_TTL_SECONDS = 60
+_TRAIN_BETWEEN_RATE_LIMIT_CACHE_TTL_SECONDS = 180
 
 
 def _fetch_json(url: str) -> Any:
@@ -20,6 +25,179 @@ def _fetch_json(url: str) -> Any:
     )
     with urllib.request.urlopen(request, timeout=6) as result:
         return json.loads(result.read().decode("utf-8"))
+
+
+def _train_records(payload: Any) -> list[dict[str, Any]]:
+    preferred_keys = {"trains", "results", "items", "availabletrains", "trainlist"}
+
+    def find_records(node: Any) -> list[dict[str, Any]]:
+        if isinstance(node, list):
+            records = [item for item in node if isinstance(item, dict)]
+            if records:
+                return records
+            for item in node:
+                result = find_records(item)
+                if result:
+                    return result
+        elif isinstance(node, dict):
+            for key, value in node.items():
+                if re.sub(r"[^a-z]", "", str(key).lower()) in preferred_keys:
+                    result = find_records(value)
+                    if result:
+                        return result
+            for value in node.values():
+                result = find_records(value)
+                if result:
+                    return result
+        return []
+
+    return find_records(payload)
+
+
+def _first_value(node: dict[str, Any], keys: tuple[str, ...]) -> Any:
+    normalized_keys = {re.sub(r"[^a-z0-9]", "", key.lower()) for key in keys}
+    for key, value in node.items():
+        if re.sub(r"[^a-z0-9]", "", str(key).lower()) in normalized_keys and value is not None:
+            return value
+    return None
+
+
+def _clock_time(value: Any) -> str:
+    if isinstance(value, dict):
+        value = _first_value(value, ("time", "scheduledTime", "value", "departureTime", "arrivalTime"))
+    if value is None:
+        return ""
+    text = str(value).strip()
+    match = re.search(r"(?:^|[T\s])(\d{1,2}):(\d{2})(?::\d{2})?", text)
+    if not match:
+        return ""
+    hour = int(match.group(1))
+    minute = int(match.group(2))
+    if hour > 23 or minute > 59:
+        return ""
+    return f"{hour:02d}:{minute:02d}"
+
+
+def _normalize_train_records(payload: Any) -> list[dict[str, str]]:
+    normalized: list[dict[str, str]] = []
+    for record in _train_records(payload):
+        nested_train = record.get("train")
+        details = {**record, **nested_train} if isinstance(nested_train, dict) else record
+        train_number = _first_value(
+            details,
+            ("trainNumber", "train_number", "trainNo", "train_no", "number"),
+        )
+        if train_number is None or not str(train_number).strip():
+            continue
+        number = str(train_number).strip()
+        train_name_value = _first_value(details, ("trainName", "train_name", "name"))
+        train_name = str(train_name_value).strip() if train_name_value is not None else ""
+        live_status_value = _first_value(
+            details,
+            ("liveStatus", "live_status", "runningStatus", "running_status", "status"),
+        )
+        normalized.append(
+            {
+                "train_number": number,
+                "train_name": train_name or f"Train {number}",
+                "departs": _clock_time(
+                    _first_value(
+                        details,
+                        ("departs", "departureTime", "departure_time", "departure", "sourceDepartureTime", "fromTime"),
+                    )
+                ),
+                "arrives": _clock_time(
+                    _first_value(
+                        details,
+                        ("arrives", "arrivalTime", "arrival_time", "arrival", "destinationArrivalTime", "toTime"),
+                    )
+                ),
+                "live_status": str(live_status_value).strip() if live_status_value is not None else "Status unavailable",
+            }
+        )
+    return normalized
+
+
+def _trains_between_fallback(message: str) -> dict[str, Any]:
+    return {"trains": [], "source": "stored_fallback", "message": message}
+
+
+def _cache_train_result(
+    cache_key: tuple[str, str, str],
+    result: dict[str, Any],
+    ttl_seconds: int,
+    now: float,
+) -> None:
+    if cache_key not in _TRAIN_BETWEEN_CACHE and len(_TRAIN_BETWEEN_CACHE) >= 256:
+        for expired_key, (expires_at, _) in list(_TRAIN_BETWEEN_CACHE.items()):
+            if expires_at <= now:
+                _TRAIN_BETWEEN_CACHE.pop(expired_key, None)
+        if len(_TRAIN_BETWEEN_CACHE) >= 256:
+            _TRAIN_BETWEEN_CACHE.pop(next(iter(_TRAIN_BETWEEN_CACHE)))
+    _TRAIN_BETWEEN_CACHE[cache_key] = (now + ttl_seconds, result)
+
+
+def fetch_railradar_trains_between(
+    from_code: str,
+    to_code: str,
+    date: str,
+) -> dict[str, Any]:
+    """Fetch route-specific train schedules, briefly caching requests per warm Lambda."""
+    cache_key = (from_code.upper(), to_code.upper(), date)
+    now = time.monotonic()
+    cached = _TRAIN_BETWEEN_CACHE.get(cache_key)
+    if cached and cached[0] > now:
+        return {**cached[1], "trains": [dict(train) for train in cached[1]["trains"]]}
+    if cached:
+        _TRAIN_BETWEEN_CACHE.pop(cache_key, None)
+
+    if not RAIL_API_KEY:
+        result = _trains_between_fallback("Live train search is not configured; enter train details manually.")
+        _cache_train_result(cache_key, result, _TRAIN_BETWEEN_ERROR_CACHE_TTL_SECONDS, now)
+        return result
+
+    route = "/".join(urllib.parse.quote(value, safe="") for value in cache_key[:2])
+    query = urllib.parse.urlencode({"date": date, "live": "true"})
+    url = f"{RAIL_API_BASE_URL}/between/{route}?{query}"
+    try:
+        payload = _fetch_json(url)
+    except urllib.error.HTTPError as error:
+        if error.code == 429:
+            result = _trains_between_fallback("RailRadar rate limit reached; enter train details manually.")
+            ttl = _TRAIN_BETWEEN_RATE_LIMIT_CACHE_TTL_SECONDS
+        elif error.code == 404:
+            result = _trains_between_fallback("No trains were found for this route and date; enter train details manually.")
+            ttl = _TRAIN_BETWEEN_ERROR_CACHE_TTL_SECONDS
+        elif error.code == 400:
+            result = _trains_between_fallback("RailRadar could not find this route; enter train details manually.")
+            ttl = _TRAIN_BETWEEN_ERROR_CACHE_TTL_SECONDS
+        else:
+            result = _trains_between_fallback("Live train search is temporarily unavailable; enter train details manually.")
+            ttl = _TRAIN_BETWEEN_ERROR_CACHE_TTL_SECONDS
+        _cache_train_result(cache_key, result, ttl, now)
+        return result
+    except (
+        urllib.error.URLError,
+        TimeoutError,
+        OSError,
+        json.JSONDecodeError,
+        UnicodeError,
+        http.client.HTTPException,
+        ValueError,
+    ):
+        result = _trains_between_fallback("Live train search is temporarily unavailable; enter train details manually.")
+        _cache_train_result(cache_key, result, _TRAIN_BETWEEN_ERROR_CACHE_TTL_SECONDS, now)
+        return result
+
+    trains = _normalize_train_records(payload)
+    result = {
+        "trains": trains,
+        "source": "railradar_live",
+        "message": None if trains else "No trains were found for this route and date; enter train details manually.",
+    }
+    cache_ttl = _TRAIN_BETWEEN_CACHE_TTL_SECONDS if trains else _TRAIN_BETWEEN_ERROR_CACHE_TTL_SECONDS
+    _cache_train_result(cache_key, result, cache_ttl, now)
+    return {**result, "trains": [dict(train) for train in trains]}
 
 
 def _number(value: Any) -> int | None:

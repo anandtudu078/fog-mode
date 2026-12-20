@@ -8,6 +8,7 @@ import PlanBAlternatives from "@/components/PlanBAlternatives";
 import ShareDelayDialog from "@/components/ShareDelayDialog";
 import TransferTimeEstimate from "@/components/TransferTimeEstimate";
 import TransferTimeline from "@/components/TransferTimeline";
+import WeatherFogBadge from "@/components/WeatherFogBadge";
 import WhatIfDelay from "@/components/WhatIfDelay";
 import { isTripActive } from "@/lib/journey";
 import type { MonitoredTransfer } from "@/lib/journey";
@@ -75,6 +76,9 @@ export default function CommuterStatus({
       <p className="mt-1 break-words text-[11px] leading-5 text-[var(--text-muted)] [overflow-wrap:anywhere]">
         Profile {evaluation.corridor_used} · recovery credit {evaluation.recovery_credit_min} min · {evaluation.historical_confidence} match confidence · curated estimate
       </p>
+      {transfer.weather && transfer.weather.fog_level !== "UNKNOWN" ? (
+        <div className="mt-3"><WeatherFogBadge weather={transfer.weather} /></div>
+      ) : null}
       <div className="mt-3 rounded-lg border border-[var(--hairline)] bg-[var(--subtle)] px-3 py-2">
         <TransferTimeEstimate evaluation={evaluation} junction={trip.junction} />
       </div>

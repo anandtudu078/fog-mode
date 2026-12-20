@@ -121,6 +121,7 @@ def evaluate_trip(
     trip: Mapping[str, Any],
     hist_ctx: Mapping[str, Any] | None = None,
     external_avg_delay: Any = None,
+    fog_multiplier: float = 1.0,
 ) -> dict[str, Any]:
     hist_ctx = hist_ctx or {}
     history = hist_ctx.get("history") or {}
@@ -175,7 +176,11 @@ def evaluate_trip(
         * max(0, remaining_distance)
         / 100
     )
-    projected_final_delay = round(max(0, current_delay_min - recovery_credit), 1)
+    base_projected_delay = max(0, current_delay_min - recovery_credit)
+    risk_multiplier = _as_number(fog_multiplier, 1.0)
+    if risk_multiplier < 1.0:
+        risk_multiplier = 1.0
+    projected_final_delay = round(base_projected_delay * risk_multiplier, 1)
 
     stale_buffer = compute_stale_buffer(ping_age)
     effective_delay = projected_final_delay + stale_buffer
@@ -237,7 +242,7 @@ def evaluate_trip(
         "effective_delay_min": effective_delay,
         "current_delay_min": current_delay_min,
         "projected_final_delay": projected_final_delay,
-        "recovery_credit_min": round(max(0, current_delay_min - projected_final_delay), 1),
+        "recovery_credit_min": round(max(0, current_delay_min - base_projected_delay), 1),
         "required_transfer_min": required_transfer_min,
         "traveler_type": traveler_type,
         "base_transfer_min": base_transfer_min,

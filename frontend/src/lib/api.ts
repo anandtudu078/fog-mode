@@ -23,6 +23,32 @@ export interface Trip {
 export type TravelerProfile = "solo" | "heavy_luggage" | "family_elderly";
 export type TravelerType = "solo" | "luggage" | "family";
 
+export interface JunctionWeather {
+  fog_level: "FOG_DENSE" | "FOG_MODERATE" | "CLEAR" | "UNKNOWN";
+  fog_multiplier: number;
+  visibility_m: number | null;
+  weather_code: number | null;
+  temperature_c: number | null;
+  cloud_cover_pct: number | null;
+}
+
+export interface RailRadarTrain {
+  train_number: string;
+  train_name: string;
+  departs: string;
+  arrives: string;
+  live_status: string;
+}
+
+export interface TrainsBetweenResponse {
+  from: string;
+  to: string;
+  date: string;
+  trains: RailRadarTrain[];
+  source: "railradar_live" | "stored_fallback";
+  message?: string | null;
+}
+
 export interface HistoricalComparison {
   matched_bucket_ids: string[];
   match_basis: string;
@@ -150,6 +176,7 @@ export interface CreateTripResponse {
   trip_id: string;
   trip: Trip;
   evaluation: TripEvaluation;
+  weather: JunctionWeather;
   sns_alert_sent: boolean;
   email_confirmation_sent: boolean;
   alert_summary?: AlertSummary;
@@ -171,6 +198,7 @@ export interface TripStatusResponse {
   trip_id: string;
   trip: Trip;
   evaluation: TripEvaluation;
+  weather: JunctionWeather;
   data_source?: string;
   sns_alert_sent?: boolean;
   alert_summary?: AlertSummary;
@@ -202,6 +230,7 @@ export interface SimulateDelayResponse {
   new_status: TripEvaluation["status"];
   sns_alert_sent: boolean;
   evaluation: TripEvaluation;
+  weather: JunctionWeather;
   alert_summary?: AlertSummary;
   rescue_url?: string;
   historical_comparison: HistoricalComparison;
@@ -341,5 +370,18 @@ export function simulateTripDelay(
   return request<SimulateDelayResponse>("/simulate-delay", {
     method: "POST",
     body: JSON.stringify(input),
+  });
+}
+
+export function getTrainsBetween(
+  from: string,
+  to: string,
+  date: string,
+  signal?: AbortSignal,
+): Promise<TrainsBetweenResponse> {
+  const query = new URLSearchParams({ from, to, date });
+  return request<TrainsBetweenResponse>(`/trains/between?${query.toString()}`, {
+    cache: "no-store",
+    signal,
   });
 }
