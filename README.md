@@ -1,56 +1,79 @@
 # Fog Mode
 
-Fog Mode helps travelers plan multi-leg Indian Railways journeys during winter fog. Delays on an arriving train can make a short interchange difficult and lead to a missed connection; Fog Mode estimates the transfer margin using reported delay, feed freshness, station walking time, traveler needs, and fog conditions.
+**Winter-fog connection rescue for Indian Railways.** Fog Mode is a pan-India, two-leg journey planner that compares current train delays with historical December–February performance and recovery rates to estimate whether a passenger can make a connection: **GREEN**, **AMBER**, or **RED**.
 
-Fog Mode is a planning aid, not an official railway service. Confirm train status, platforms, and ticket rules with official sources before making travel decisions.
+### Live architecture
 
-## AWS architecture
+The frontend is hosted on AWS Amplify, with the API and scheduled monitoring running in `ap-south-1`.
 
-The application is designed to run in `ap-south-1`:
+```mermaid
+flowchart LR
+    Web[Next.js frontend<br/>AWS Amplify] --> API[API Gateway HTTP API<br/>POST /trip · GET /status<br/>POST /simulate-delay · POST /stop-trip]
+    API --> Engine[AWS Lambda<br/>fog-mode-engine · Python 3.12<br/>ap-south-1]
+    Engine <--> DB[(DynamoDB<br/>fog_trips · 24h trip TTL)]
+    Engine --> Alerts[Amazon SNS<br/>fog-alerts · trip_id FilterPolicy]
+    Schedule[Amazon EventBridge<br/>rate(5 minutes)] --> Engine
+```
 
-- **AWS Amplify Hosting** serves the Next.js frontend.
-- **API Gateway HTTP API** exposes trip creation, status, delay simulation, monitoring stop, and feedback routes to the frontend.
-- **AWS Lambda `fog-mode-engine`**, using Python 3.12, handles those API requests and the scheduled monitor.
-- **Amazon DynamoDB `fog_trips`** stores journey-transfer records. Trip items use `expires_at` as the 24-hour TTL timestamp; `hist#...` and `crowd#...` feedback aggregates have no TTL.
-- **Amazon SNS `fog-alerts`** delivers email alerts only when a trip transitions into `AMBER` or `RED`; duplicate states and `STOPPED` trips are suppressed. Optional SMS is disabled unless `ENABLE_SMS_ALERTS=true`.
-- **Amazon EventBridge** invokes the Lambda on `rate(5 minutes)` to age each stored feed and recompute transfer risk. The scheduled monitor uses stored data only; it does not call RailRadar.
+The API also accepts `POST /feedback` for journey outcomes. SNS alerts are sent on qualifying `AMBER`/`RED` state changes; duplicate states and stopped trips do not generate repeat alerts. Fog Mode is a planning aid, not an official railway service—confirm live status, platforms, and ticket rules with official sources.
 
-The Lambda execution role should follow least privilege: allow only the DynamoDB `GetItem`, `PutItem`, `UpdateItem`, and `Scan` actions on the `fog_trips` table, and SNS topic publish/subscription actions on `fog-alerts`. Direct SMS publishing requires `sns:Publish` with a regional resource wildcard because it targets a phone number rather than a topic; the example policy restricts this permission to `ap-south-1`. The example policy is in [`backend/iam_policy.template.json`](./backend/iam_policy.template.json). Review the wildcard SMS permission for your deployment before enabling SMS.
+### Key engineering highlights
 
-Configure `SNS_TOPIC_ARN` for email alerts. SMS remains disabled unless `ENABLE_SMS_ALERTS=true`; for Indian DLT registration, optionally configure `AWS_MM_SMS_ENTITY_ID`, `AWS_MM_SMS_TEMPLATE_ID`, and `AWS_SNS_SMS_SENDER_ID`. Email and phone values are normalized before storage, masked in API summaries, and are not written to application logs.
+- **Offline winter-fog ETL:** [`scripts/build_winter_profiles.py`](./scripts/build_winter_profiles.py) streams the Kaggle Indian Railways Delay Dataset (about 969 MB for `combined_delay.csv`), retaining December, January, and February observations. Python standard-library code produces the compact [`backend/historical_profiles.json`](./backend/historical_profiles.json) (1.23 MB); no runtime ML framework or external prediction service is needed.
+- **Three-tier prediction fallback:** exact train profile → inferred corridor profile (seven North/East fog corridors plus `JHARKHAND_BELT`) → `DEFAULT_NON_FOG` for remaining routes across Indian Railways. The Jharkhand corridor includes `DHN`, `RNC`, `HTE`, `TATA`, `BKSC`, `JSME`, `KQR`, and `GMO`.
+- **Historical metrics:** profiles include `median_delay_min`, `p90_delay_min`, `recovery_rate_min_per_100km`, and winter sample counts. Junction profiles add baseline platform-crossing minutes for major hubs.
+- **Zero-spam alerts:** SNS subscriptions filter on the `trip_id` message attribute, and transition gating limits notifications to `AMBER`/`RED` changes.
+- **Automatic trip cleanup:** DynamoDB `fog_trips` trip records carry an `expires_at` timestamp for the 24-hour TTL. Feedback history and crowd aggregates are retained separately from expiring trip records.
 
-## Live train status
+### Tech stack
 
-Fog Mode can optionally request live and historical train delay data from **RailRadar**, an unofficial third-party train status API. RailRadar is not affiliated with Indian Railways, IRCTC, or CRIS. A lookup occurs only when a traveler explicitly selects **Check live status**; unavailable live data falls back to stored and learned history. The scheduled monitor never calls RailRadar.
+| Layer | Technologies |
+| --- | --- |
+| Frontend | Next.js, React, TypeScript, Tailwind CSS, AWS Amplify, `sessionStorage` journey-draft persistence |
+| API & compute | API Gateway HTTP API (`fog-mode-api`), AWS Lambda (`fog-mode-engine`), Python 3.12, `ap-south-1` |
+| Database & scheduling | Amazon DynamoDB (`fog_trips`, 24-hour trip TTL), Amazon EventBridge (`rate(5 minutes)`) |
+| Alerting | Amazon SNS (`fog-alerts` email topic, `MessageAttributes` FilterPolicy on `trip_id`) |
+| Data & ETL | Python standard library: `csv`, `json`, `math`, `statistics`, `collections`, `pathlib`; Kaggle Indian Railways Delay Dataset by RXYDENXD (MIT License) |
+| Testing & development | Python `unittest`/`pytest` (`test_decision.py`, `test_winter_profile_builder.py`), Windows PowerShell, isolated `.venv`, Git and GitHub |
 
-Configure `RAIL_API_KEY` as a Lambda environment variable using your deployment's secure configuration process. Do not put this key in frontend code or commit it to source control. The frontend only needs the public API Gateway base URL in `NEXT_PUBLIC_API_BASE_URL`.
+### Repository structure & quick start
 
-## Frontend catalog
+```text
+.
+├── backend/       Lambda handlers, decision engine, historical profiles, and tests
+├── frontend/      Next.js App Router application
+└── scripts/       Offline winter-profile ETL builder
+```
 
-The autocomplete suggestions use a clearly labeled sample station and train catalog. The station field also accepts manually typed values, so the sample list is not a restriction. Live delay lookup falls back automatically to stored trip data when the key is missing or RailRadar cannot return a usable response.
+**Run backend tests** from the repository root:
 
-## Local frontend
+```powershell
+.\.venv\Scripts\python.exe -m pytest .\backend
+```
 
-Set `NEXT_PUBLIC_API_BASE_URL` in `frontend/.env.local` to the deployed API Gateway URL, then run:
+**Rebuild winter profiles** (raw Kaggle CSVs stay outside Git; the script defaults to `D:\archive (1)`, or pass `--data-dir` for another location):
 
-```bash
-cd frontend
-npm install
+```powershell
+.\.venv\Scripts\python.exe .\scripts\build_winter_profiles.py
+```
+
+**Run the frontend:** set `NEXT_PUBLIC_API_BASE_URL` in `frontend/.env.local` to the deployed API Gateway base URL, then run:
+
+```powershell
+Set-Location .\frontend
+npm ci
 npm run dev
 ```
 
-The frontend uses the API Gateway routes `/trip`, `/status`, `/simulate-delay`, `/stop-trip`, and `/feedback`. Journey outcomes update historical delay and station crowd aggregates in the existing `fog_trips` table.
+**Package and deploy the Lambda** from the repository root. This packages backend Python and JSON files at the archive root, excluding tests and raw CSVs, then updates the function in `ap-south-1`:
 
-## Package the Lambda
-
-From a clean checkout, run this from the repository root to create the deployment archive while omitting Python caches, tests, and raw CSV files:
-
-```bash
-cd backend
-rm -f ../fog-mode-engine.zip
-zip -r ../fog-mode-engine.zip . -x '__pycache__/*' '*/__pycache__/*' '.pytest_cache/*' '*/.pytest_cache/*' '*.pyc' 'test_*.py' '*/test_*.py' '*_test.py' '*.csv'
+```powershell
+python -c "import pathlib,zipfile; files=[p for p in pathlib.Path('backend').iterdir() if p.is_file() and p.suffix in ('.py','.json') and not (p.suffix=='.py' and p.name.startswith('test_'))]; z=zipfile.ZipFile('fog-mode-engine.zip','w',zipfile.ZIP_DEFLATED); [z.write(p,p.name) for p in files]; z.close()"
+aws lambda update-function-code --function-name fog-mode-engine --zip-file fileb://fog-mode-engine.zip --region ap-south-1
 ```
 
-## AI coding tools
+Configure `SNS_TOPIC_ARN` and any third-party credentials as secure Lambda environment variables; never commit secrets or place them in frontend code. SMS is disabled unless explicitly enabled and configured for applicable TRAI DLT requirements.
 
-GitHub Copilot was used as an AI coding assistant during development.
+### Data source & attribution
+
+Winter delay observations are derived offline from **Indian Railways - Delay Dataset**, published on Kaggle by **RXYDENXD** under the **MIT License**. The resulting historical profiles and junction crossing baselines are planning estimates, not live railway data or official platform-routing guidance.
